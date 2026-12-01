@@ -41,65 +41,6 @@ extension SecurityCheckKind {
         case .automaticUpdates, .screenLock, .remoteLogin: Theme.Palette.info
         }
     }
-
-    /// System Settings pane; nil for SIP, which is only changed from Recovery.
-    var settingsURL: URL? {
-        let base = "x-apple.systempreferences:"
-        let path: String? = switch self {
-        case .fileVault: "com.apple.preference.security?FileVault"
-        case .firewall, .firewallStealth: "com.apple.preference.security?Firewall"
-        case .gatekeeper: "com.apple.preference.security?General"
-        case .automaticUpdates, .xprotect: "com.apple.Software-Update-Settings.extension"
-        case .screenLock: "com.apple.Lock-Screen-Settings.extension"
-        case .remoteLogin: "com.apple.Sharing-Settings.extension"
-        case .systemIntegrityProtection: nil
-        }
-        return path.flatMap { URL(string: base + $0) }
-    }
-}
-
-extension SecurityCheckResult {
-    /// Pill text for the raw state.
-    var statusTitle: String {
-        switch status {
-        case .on: String(localized: "On")
-        case .off: String(localized: "Off")
-        case .unknown: String(localized: "Unknown")
-        }
-    }
-
-    var statusTint: Color {
-        switch isSecure {
-        case true?: Theme.Palette.success
-        case false?: severity >= .high ? Theme.Palette.danger : Theme.Palette.warning
-        case nil: Theme.Palette.textTertiary
-        }
-    }
-
-    /// One-line explanation of what the state means for the user.
-    var explanation: String {
-        guard let isSecure else { return String(localized: "Couldn't be read on this Mac.") }
-        switch (kind, isSecure) {
-        case (.fileVault, true): return String(localized: "Your disk is encrypted if the Mac is lost or stolen.")
-        case (.fileVault, false): return String(localized: "Anyone with your Mac can read the disk. Turn on encryption.")
-        case (.firewall, true): return String(localized: "Unwanted incoming connections are blocked.")
-        case (.firewall, false): return String(localized: "Apps can accept incoming connections freely.")
-        case (.firewallStealth, true): return String(localized: "Your Mac ignores probes from the network.")
-        case (.firewallStealth, false): return String(localized: "Your Mac answers network probes such as ping.")
-        case (.systemIntegrityProtection, true): return String(localized: "Core system files are protected from changes.")
-        case (.systemIntegrityProtection, false): return String(localized: "System files can be modified. Re-enable it from Recovery.")
-        case (.gatekeeper, true): return String(localized: "Only trusted, notarized apps open without a warning.")
-        case (.gatekeeper, false): return String(localized: "Apps from any source open without checks.")
-        case (.automaticUpdates, true): return String(localized: "Security fixes arrive in the background.")
-        case (.automaticUpdates, false): return String(localized: "Security fixes aren't installed automatically.")
-        case (.screenLock, true): return String(localized: "A password is required after sleep or the screen saver.")
-        case (.screenLock, false): return String(localized: "Your Mac unlocks without a password after sleep.")
-        case (.remoteLogin, true): return String(localized: "SSH access is turned off.")
-        case (.remoteLogin, false): return String(localized: "Others can log in over SSH. Turn it off if unused.")
-        case (.xprotect, true): return String(localized: "Malware definitions are up to date.")
-        case (.xprotect, false): return String(localized: "Malware definitions haven't updated recently.")
-        }
-    }
 }
 
 /// Rating text and color for the 0...100 score.

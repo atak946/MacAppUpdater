@@ -2,443 +2,310 @@ import AppKit
 import AppUpdaterCore
 import SwiftUI
 
-/// Every scanned app with its version and update status, as a glass list with filters and sorting.
+/// Applications page (docs/ideas/ui-redesign/pages/applications.html): every scanned app with its
+/// version and update status, status segments, Filters and Sort, and an inspector for the selected app.
 struct InstalledAppsTable: View {
     let viewModel: UpdatesViewModel
     let apps: [InstalledApp]
     /// Export/import of the app list for a new Mac; the menu is hidden when nil.
     var migrationModel: MigrationModel?
 
-    @AppStorage("allApps.filter") private var filter: AppFilter = .all
-    @State private var searchText = ""
-    @AppStorage("allApps.sort") private var sort: AppSort = .name
+    @AppStorage("allApps.filter") private var filter: AppListFilter = .all
+    @AppStorage("allApps.sort") private var sort: AppListSort = .name
     /// `""` any source, `"none"` no update source, else an `UpdateSourceKind` raw value.
     @AppStorage("allApps.source") private var sourceFilter = ""
     @AppStorage("allApps.intelOnly") private var intelOnly = false
-    @State private var detailApp: InstalledApp?
+    @AppStorage("allApps.showsInspector") private var showsInspector = true
+    @State private var searchText = ""
+    @State private var selectedID: String? = ApplicationsScreenshotState.selectedID
+    /// Kept out of this view's own state so hovering re-draws only the affected rows, not the filtered list.
+    @State private var hover = ApplicationsRowHover()
     @State private var uninstallApp: InstalledApp?
     @State private var revertApp: InstalledApp?
+    @FocusState private var isListFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            PageHeader(title: String(localized: "All Apps"), subtitle: subtitle) {
-                HStack(spacing: Theme.Spacing.s) {
-                    if let migrationModel {
-                        MigrationMenu(model: migrationModel, installedApps: viewModel.installedApps)
-                    }
-                    sortMenu
-                }
+        let visible = visibleApps
+        let selected = resolvedSelection(in: visible)
+        HStack(spacing: 0) {
+            listPane(visible: visible, selected: selected)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            if showsInspector {
+                inspector(for: selected)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
-            PageToolbar(
-                prompt: String(localized: "Search apps, bundle IDs or versions"),
-                search: $searchText,
-                shownCount: visibleApps.count
-            ) {
-                FilterCapsule(options: AppFilter.allCases, selection: $filter, title: \.title, count: { count(for: $0) })
-                moreFiltersMenu
-            }
-            listCard
+        }
+        .animation(Theme.Motion.content, value: showsInspector)
+        .background(Theme.Palette.canvas)
+        .windowToolbar {
+            ApplicationsToolbar(
+                viewModel: viewModel, migrationModel: migrationModel,
+                search: $searchText, showsInspector: $showsInspector
+            )
         }
         // Architecture comes from Insights; analyze on demand when the filter needs it.
         .task(id: intelOnly) {
             if intelOnly, viewModel.insights == nil, !viewModel.isLoadingInsights { await viewModel.refreshInsights() }
         }
-        .padding(Theme.Spacing.page)
-        .frame(maxWidth: Theme.Spacing.contentWidth)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .pageBackground()
-        .sheet(item: $detailApp) { app in
-            AppDetailView(app: app, viewModel: viewModel)
-        }
         .sheet(item: $uninstallApp) { app in
-            makeUninstallSheet(for: app, viewModel: viewModel)
+            uninstallSheet(for: app)
         }
         .revertConfirmation(appName: revertApp?.name ?? "", isPresented: isConfirmingRevert) {
             if let app = revertApp { Task { await viewModel.revertToPreviousVersion(app) } }
         }
     }
 
-    // MARK: Layout
+    // MARK: List pane
 
-    private var subtitle: String {
-        let withUpdates = count(for: .updates)
-        let total = apps.count == 1 ? String(localized: "1 app") : String(localized: "\(apps.count) apps")
-        return "\(total) · " + String(localized: "\(withUpdates) with updates")
-    }
-
-    private var sortMenu: some View {
-        Menu {
-            Picker("Sort by", selection: $sort) {
-                ForEach(AppSort.allCases) { option in
-                    Text(option.title).tag(option)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Label(sort.title, systemImage: "arrow.up.arrow.down")
-        }
-        .menuStyle(.button)
-        .buttonStyle(.secondary)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Sort by")
-    }
-
-    /// Sticky column header over a scrolling list, all in one glass card.
-    private var listCard: some View {
-        VStack(spacing: 0) {
-            ColumnHeaderRow()
-            GlassDivider()
-            if visibleApps.isEmpty {
-                EmptyStateView(
-                    symbol: "line.3.horizontal.decrease.circle",
-                    title: String(localized: "No apps match"),
-                    message: String(localized: "Try another filter or search term.")
-                )
+    private func listPane(visible: [InstalledApp], selected: InstalledApp?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DemoPageHead(title: String(localized: "Applications"), summary: summary)
+                .padding(.bottom, -4)
+            ApplicationsFilterBar(
+                filter: $filter, sort: $sort, sourceFilter: $sourceFilter, intelOnly: $intelOnly,
+                count: { count(for: $0) }
+            )
+            ApplicationsColumnHeader(sort: $sort, shownCount: isNarrowed ? visible.count : nil)
+            if visible.isEmpty {
+                emptyList
+                Spacer(minLength: 0)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(visibleApps.enumerated()), id: \.element.id) { index, app in
-                            if index > 0 {
-                                GlassDivider(leadingInset: AppListMetrics.dividerInset)
-                                    .padding(.trailing, Theme.Spacing.m)
-                            }
-                            row(for: app)
-                        }
-                    }
-                    .padding(.vertical, Theme.Spacing.xs)
-                }
-                .scrollIndicators(.automatic)
+                rowList(visible: visible, selected: selected)
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .surface(.raised)
     }
 
-    private func row(for app: InstalledApp) -> some View {
-        let result = viewModel.checkResult(for: app)
-        return InstalledAppRow(
-            app: app,
-            icon: viewModel.icon(for: app),
-            onOpen: { detailApp = app },
-            status: {
-                HStack(spacing: 6) {
-                    status(for: app)
-                    WarningBadge(warnings: viewModel.warnings(for: app))
+    @ViewBuilder
+    private var emptyList: some View {
+        if apps.isEmpty {
+            ApplicationsEmptyView(
+                symbol: "square.grid.2x2",
+                title: viewModel.isBusy ? String(localized: "Looking for apps…") : String(localized: "No apps found"),
+                message: String(localized: "Apps in /Applications and ~/Applications show up here.")
+            )
+        } else {
+            ApplicationsNoMatchView(query: searchText.trimmingCharacters(in: .whitespaces), onClear: clearFilters)
+        }
+    }
+
+    private func rowList(visible: [InstalledApp], selected: InstalledApp?) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, app in
+                        ApplicationsRowSlot(
+                            hover: hover, appID: app.id, previousID: index > 0 ? visible[index - 1].id : nil,
+                            selectedID: selected?.id
+                        ) { isHovered, showsSeparator in
+                            row(for: app, isSelected: app.id == selected?.id, isHovered: isHovered, showsSeparator: showsSeparator)
+                        }
+                        .id(app.id)
+                    }
                 }
-            },
-            source: {
-                if let update = viewModel.update(for: app) {
-                    SourceBadge(source: update.source)
-                } else if let source = result?.matchedSource {
-                    SourceBadge(source: source)
-                } else {
-                    Text(result?.sourceLabel ?? "—")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.Palette.textTertiary)
-                        .lineLimit(1)
-                        .help(result?.errors.joined(separator: "\n") ?? "")
-                }
+                .padding(EdgeInsets(top: 4, leading: 20, bottom: 28, trailing: 20))
             }
+            .focusable()
+            .focused($isListFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.downArrow) { move(by: 1, in: visible, proxy: proxy) }
+            .onKeyPress(.upArrow) { move(by: -1, in: visible, proxy: proxy) }
+            .onKeyPress(keys: ["i", "r", .delete], phases: .down) { press in
+                handleCommand(press, selected: selected)
+            }
+        }
+    }
+
+    private func row(for app: InstalledApp, isSelected: Bool, isHovered: Bool, showsSeparator: Bool) -> some View {
+        InstalledAppRow(
+            model: InstalledAppRowModel(
+                app: app,
+                icon: viewModel.icon(for: app),
+                newVersion: viewModel.listNewVersion(for: app),
+                status: viewModel.listStatus(for: app),
+                statusSubtitle: viewModel.listStatusSubtitle(for: app),
+                warnings: viewModel.warnings(for: app),
+                isOrganizationLocked: viewModel.isIgnoreLocked(app.bundleIdentifier)
+            ),
+            isSelected: isSelected,
+            isHovered: isHovered,
+            showsSeparator: showsSeparator,
+            onHover: { [hover] isHovering in
+                if isHovering { hover.id = app.id } else if hover.id == app.id { hover.id = nil }
+            },
+            onSelect: { select(app) },
+            onShowDetails: { showDetails(app) },
+            menu: { menu(for: app) }
         )
         .contextMenu { menu(for: app) }
+    }
+
+    private func menu(for app: InstalledApp) -> ApplicationsRowMenu {
+        ApplicationsRowMenu(
+            app: app, viewModel: viewModel,
+            onShowDetails: { showDetails(app) },
+            onRevert: { revertApp = app },
+            onUninstall: { uninstallApp = app }
+        )
+    }
+
+
+    // MARK: Inspector
+
+    @ViewBuilder
+    private func inspector(for app: InstalledApp?) -> some View {
+        if let app {
+            AppInspector(
+                app: app, viewModel: viewModel,
+                actions: AppInspectorActions(uninstall: { uninstallApp = $0 }, revert: { revertApp = $0 })
+            )
+            .id(app.id)
+        } else {
+            ApplicationsInspectorPlaceholder()
+        }
+    }
+
+    private func uninstallSheet(for app: InstalledApp) -> UninstallSheet {
+        var sheet = makeUninstallSheet(for: app, viewModel: viewModel)
+        sheet.checkRunning = { [viewModel] in await viewModel.isAppOpen(app) }
+        return sheet
+    }
+
+    // MARK: Summary
+
+    /// "**48 apps** on this Mac · **10** have updates · 3 need attention" (the last in amber).
+    private var summary: Text {
+        let withUpdates = count(for: .updates, in: apps)
+        let issues = count(for: .issues, in: apps)
+        let total = apps.count == 1 ? String(localized: "1 app") : String(localized: "\(apps.count) apps")
+        var text = Text(total).fontWeight(.medium).foregroundColor(Theme.Palette.textPrimary)
+            + Text(String(localized: " on this Mac · "))
+            + Text(verbatim: "\(withUpdates)").fontWeight(.medium).foregroundColor(Theme.Palette.textPrimary)
+            + Text(withUpdates == 1 ? String(localized: " has updates") : String(localized: " have updates"))
+        if issues > 0 {
+            let attention = issues == 1 ? String(localized: "1 needs attention") : String(localized: "\(issues) need attention")
+            text = text + Text(verbatim: " · ") + Text(attention).fontWeight(.medium).foregroundColor(Theme.Palette.warning)
+        }
+        return text
     }
 
     // MARK: Data
 
     private var visibleApps: [InstalledApp] {
-        searchedApps.filter { matches($0, filter) }.sorted(by: areInIncreasingOrder)
+        searchedApps.filter { viewModel.listMatches($0, filter: filter) }
+            .sorted { viewModel.listOrders($0, before: $1, by: sort) }
     }
 
-    /// Apps matching the page search (name, bundle id, version, folder), the source menu and
-    /// the Intel-only toggle; the capsule counts are taken over this set.
+    /// Apps matching the toolbar search (name, bundle ID, version), the source menu and the
+    /// Intel-only toggle; the segment counts are taken over this set.
     private var searchedApps: [InstalledApp] {
         let intelOnlyIDs = intelOnly ? Set(viewModel.insights?.intelOnlyApps.map(\.app.bundleIdentifier) ?? []) : []
         return SearchQuery(searchText).filter(apps) { app in
-            [app.name, app.bundleIdentifier, app.shortVersion, app.url.deletingLastPathComponent().path]
+            [app.name, app.bundleIdentifier, app.shortVersion, viewModel.update(for: app)?.newVersion]
         }
         .filter { app in
             matchesSource(app) && (!intelOnly || intelOnlyIDs.contains(app.bundleIdentifier))
         }
     }
 
-    private func source(of app: InstalledApp) -> UpdateSourceKind? {
-        viewModel.update(for: app)?.source ?? viewModel.checkResult(for: app)?.matchedSource
+    private var isNarrowed: Bool {
+        filter != .all || !sourceFilter.isEmpty || intelOnly || !SearchQuery(searchText).isEmpty
     }
 
     private func matchesSource(_ app: InstalledApp) -> Bool {
         switch sourceFilter {
         case "": true
-        case "none": source(of: app) == nil
-        default: source(of: app)?.rawValue == sourceFilter
+        case "none": viewModel.listSource(of: app) == nil
+        default: viewModel.listSource(of: app)?.rawValue == sourceFilter
         }
     }
 
-    private var moreFiltersMenu: some View {
-        Menu {
-            Picker("Update source", selection: $sourceFilter) {
-                Text("Any source").tag("")
-                ForEach(UpdateSourceKind.allCases, id: \.self) { kind in
-                    Text(kind.displayName).tag(kind.rawValue)
-                }
-                Text("No update source").tag("none")
-            }
-            .pickerStyle(.inline)
-            Toggle("Intel-only apps", isOn: $intelOnly)
-        } label: {
-            Label(moreFiltersTitle, systemImage: "line.3.horizontal.decrease.circle")
-        }
-        .menuStyle(.button)
-        .buttonStyle(.secondary)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Filter by update source or architecture")
+    private func count(for filter: AppListFilter) -> Int {
+        count(for: filter, in: searchedApps)
     }
 
-    private var moreFiltersTitle: String {
-        let source = UpdateSourceKind(rawValue: sourceFilter)?.displayName
-            ?? (sourceFilter == "none" ? String(localized: "No source") : nil)
-        switch (source, intelOnly) {
-        case (nil, false): return String(localized: "Filters")
-        case (let source?, false): return source
-        case (nil, true): return String(localized: "Intel-only")
-        case (let source?, true): return "\(source) · " + String(localized: "Intel-only")
-        }
+    private func count(for filter: AppListFilter, in apps: [InstalledApp]) -> Int {
+        apps.reduce(0) { $0 + (viewModel.listMatches($1, filter: filter) ? 1 : 0) }
     }
 
-    private func count(for filter: AppFilter) -> Int {
-        searchedApps.reduce(0) { $0 + (matches($1, filter) ? 1 : 0) }
-    }
-
-    private func matches(_ app: InstalledApp, _ filter: AppFilter) -> Bool {
-        let isIgnored = viewModel.exclusions.isIgnored(app.bundleIdentifier)
-        switch filter {
-        case .all:
-            return true
-        case .updates:
-            return !isIgnored && viewModel.update(for: app) != nil
-        case .upToDate:
-            return !isIgnored && viewModel.checkResult(for: app)?.isUpToDate == true
-        case .issues:
-            let failed = !(viewModel.checkResult(for: app)?.errors.isEmpty ?? true)
-            return failed || !viewModel.warnings(for: app).isEmpty
-        }
-    }
-
-    private func areInIncreasingOrder(_ lhs: InstalledApp, _ rhs: InstalledApp) -> Bool {
-        switch sort {
-        case .name:
-            break
-        case .status:
-            let (left, right) = (statusRank(lhs), statusRank(rhs))
-            if left != right { return left < right }
-        case .source:
-            let (left, right) = (sourceName(lhs), sourceName(rhs))
-            if left != right { return left.localizedStandardCompare(right) == .orderedAscending }
-        }
-        return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-    }
-
-    /// Updates first, then problems, unknown, up to date and finally ignored apps.
-    private func statusRank(_ app: InstalledApp) -> Int {
-        if viewModel.exclusions.isIgnored(app.bundleIdentifier) { return 4 }
-        if viewModel.update(for: app) != nil { return 0 }
-        guard let result = viewModel.checkResult(for: app) else { return 2 }
-        if !result.errors.isEmpty { return 1 }
-        return result.isUpToDate ? 3 : 2
-    }
-
-    /// Apps without a source sort last.
-    private func sourceName(_ app: InstalledApp) -> String {
-        viewModel.checkResult(for: app)?.matchedSource?.displayName ?? "\u{FFFF}"
+    /// The stored selection while it is still listed, otherwise the first row.
+    private func resolvedSelection(in visible: [InstalledApp]) -> InstalledApp? {
+        if let selectedID, let app = visible.first(where: { $0.id == selectedID }) { return app }
+        return visible.first
     }
 
     private var isConfirmingRevert: Binding<Bool> {
         Binding(get: { revertApp != nil }, set: { if !$0 { revertApp = nil } })
     }
 
-    // MARK: Menu & status
+    // MARK: Actions
 
-    @ViewBuilder
-    private func menu(for app: InstalledApp) -> some View {
-        if let update = viewModel.update(for: app) {
-            Button("Download Manually…", systemImage: "safari") { viewModel.openDownloadPage(update) }
-        } else {
-            Button("Search the Web for Updates…", systemImage: "magnifyingglass") { viewModel.searchWebForUpdate(app) }
-        }
-        Button("Show Details…", systemImage: "info.circle") { detailApp = app }
-        Button("Show in Finder", systemImage: "folder") { viewModel.revealInFinder(app) }
-        if viewModel.backup(for: app) != nil {
-            Button("Revert to Previous Version", systemImage: "arrow.uturn.backward") { revertApp = app }
-        }
-        if let management = viewModel.vendorManagement(for: app) {
-            Button("Open \(management.updaterName)", systemImage: "arrow.triangle.2.circlepath.circle") {
-                viewModel.openVendorUpdater(management)
-            }
-        }
-        Divider()
-        if viewModel.isIgnoreLocked(app.bundleIdentifier) {
-            Label("Ignored by your organization", systemImage: "lock.fill")
-        } else if viewModel.exclusions.isIgnored(app.bundleIdentifier) {
-            Button("Stop Ignoring", systemImage: "eye") { viewModel.include(app.bundleIdentifier) }
-        } else {
-            Button("Ignore Updates", systemImage: "eye.slash") { viewModel.ignore(app) }
-        }
-        if viewModel.canUninstall(app) {
-            Divider()
-            Button("Uninstall…", systemImage: "trash", role: .destructive) { uninstallApp = app }
-        }
+    private func select(_ app: InstalledApp) {
+        selectedID = app.id
+        isListFocused = true
     }
 
-    @ViewBuilder
-    private func status(for app: InstalledApp) -> some View {
-        if viewModel.exclusions.isIgnored(app.bundleIdentifier) {
-            StatusPill(title: String(localized: "Ignored"), symbol: "eye.slash", tint: Theme.Palette.textTertiary)
-        } else if let management = viewModel.vendorManagement(for: app) {
-            VendorManagedBadge(management: management)
-                .lineLimit(1)
-        } else if let update = viewModel.update(for: app) {
-            StatusPill(title: update.newVersion, symbol: "arrow.up.circle.fill", tint: Theme.Palette.brand)
-                .monospacedDigit()
-                .help("Update available: \(app.shortVersion) → \(update.newVersion)")
-        } else if let result = viewModel.checkResult(for: app) {
-            if result.isUpToDate {
-                StatusPill(title: String(localized: "Up to date"), symbol: "checkmark", tint: Theme.Palette.success)
-            } else if result.errors.isEmpty {
-                StatusPill(title: String(localized: "Unknown"), symbol: "questionmark.circle", tint: Theme.Palette.textSecondary)
-                    .help("No update source knows this app")
-            } else {
-                StatusPill(
-                    title: String(localized: "Check failed"), symbol: "exclamationmark.circle",
-                    tint: Theme.Palette.warning
-                )
-                .help(result.errors.joined(separator: "\n"))
-            }
-        } else if app.isFromAppStore {
-            StatusPill(title: String(localized: "App Store"), symbol: "bag", tint: Theme.Palette.info)
-        } else {
-            StatusPill(title: String(localized: "Not checked"), symbol: "clock", tint: Theme.Palette.textSecondary)
+    /// "Show Details" (⌘I): select the app and make sure the inspector is open.
+    private func showDetails(_ app: InstalledApp) {
+        select(app)
+        showsInspector = true
+    }
+
+    private func clearFilters() {
+        searchText = ""
+        filter = .all
+        sourceFilter = ""
+        intelOnly = false
+    }
+
+    private func move(by step: Int, in visible: [InstalledApp], proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard !visible.isEmpty else { return .ignored }
+        let current = resolvedSelection(in: visible).flatMap { app in visible.firstIndex { $0.id == app.id } } ?? 0
+        let next = visible[min(max(current + step, 0), visible.count - 1)]
+        selectedID = next.id
+        withAnimation(Theme.Motion.hover) { proxy.scrollTo(next.id) }
+        return .handled
+    }
+
+    /// ⌘I details, ⌘R reveal, ⌘⌫ uninstall — only while the list has focus, so text fields keep theirs.
+    private func handleCommand(_ press: KeyPress, selected: InstalledApp?) -> KeyPress.Result {
+        guard press.modifiers == .command, let app = selected else { return .ignored }
+        switch press.key {
+        case "i": showDetails(app)
+        case "r": viewModel.revealInFinder(app)
+        case .delete:
+            guard viewModel.canUninstall(app) else { return .ignored }
+            uninstallApp = app
+        default: return .ignored
         }
+        return .handled
     }
 }
 
-// MARK: - Filter & sort
-
-/// Local status filter of the All Apps list.
-private enum AppFilter: String, CaseIterable, Identifiable, Hashable {
-    case all, updates, upToDate, issues
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .all: String(localized: "All")
-        case .updates: String(localized: "Updates")
-        case .upToDate: String(localized: "Up to date")
-        case .issues: String(localized: "Issues")
-        }
-    }
+/// The hovered row, observed only by the rows themselves.
+@MainActor
+@Observable
+final class ApplicationsRowHover {
+    var id: String?
 }
 
-private enum AppSort: String, CaseIterable, Identifiable {
-    case name, status, source
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .name: String(localized: "Name")
-        case .status: String(localized: "Status")
-        case .source: String(localized: "Source")
-        }
-    }
-}
-
-/// Column widths shared by the header and the rows.
-private enum AppListMetrics {
-    static let icon: CGFloat = 28
-    static let version: CGFloat = 96
-    static let status: CGFloat = 180
-    static let source: CGFloat = 104
-    static let rowHorizontal: CGFloat = Theme.Spacing.l
-    /// Hairlines start under the name, past the icon.
-    static let dividerInset: CGFloat = rowHorizontal + icon + Theme.Spacing.m
-}
-
-/// Eyebrow-style column titles aligned with `InstalledAppRow`.
-private struct ColumnHeaderRow: View {
-    var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            title("Name")
-                .padding(.leading, AppListMetrics.icon + Theme.Spacing.m)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            title("Version").frame(width: AppListMetrics.version, alignment: .leading)
-            title("Status").frame(width: AppListMetrics.status, alignment: .leading)
-            title("Source").frame(width: AppListMetrics.source, alignment: .leading)
-        }
-        .padding(.horizontal, AppListMetrics.rowHorizontal)
-        .padding(.vertical, Theme.Spacing.m)
-        .accessibilityHidden(true)
-    }
-
-    private func title(_ key: LocalizedStringKey) -> some View {
-        Text(key)
-            .textCase(.uppercase)
-            .font(Theme.Typography.eyebrow)
-            .tracking(1.2)
-            .foregroundStyle(Theme.Palette.textTertiary)
-    }
-}
-
-/// One app: icon, name over its folder, mono version, status and source; click opens details.
-private struct InstalledAppRow<Status: View, Source: View>: View {
-    let app: InstalledApp
-    let icon: NSImage
-    let onOpen: () -> Void
-    @ViewBuilder var status: Status
-    @ViewBuilder var source: Source
-
-    @State private var isHovered = false
+/// One row that reads the hover state, so a hover change re-draws rows but not the page.
+/// Hairlines hide next to the hovered and the selected row (`.arow:hover + .arow::before`).
+private struct ApplicationsRowSlot<Content: View>: View {
+    let hover: ApplicationsRowHover
+    let appID: String
+    let previousID: String?
+    let selectedID: String?
+    @ViewBuilder let content: (_ isHovered: Bool, _ showsSeparator: Bool) -> Content
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            Image(nsImage: icon)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: AppListMetrics.icon, height: AppListMetrics.icon)
-                .shadow(color: .black.opacity(0.35), radius: 3, y: 1.5)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(app.name)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                    .lineLimit(1)
-                Text(app.url.deletingLastPathComponent().path)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.Palette.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Text(app.shortVersion)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Theme.Palette.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: AppListMetrics.version, alignment: .leading)
-            status
-                .frame(width: AppListMetrics.status, alignment: .leading)
-            source
-                .frame(width: AppListMetrics.source, alignment: .leading)
-        }
-        .padding(.horizontal, AppListMetrics.rowHorizontal - Theme.Spacing.xs)
-        .padding(.vertical, Theme.Spacing.s)
-        .hoverHighlight(isHovered, radius: Theme.Radius.m)
-        .padding(.horizontal, Theme.Spacing.xs)
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
-        .onTapGesture(perform: onOpen)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: Text("Show Details…"), onOpen)
+        let highlighted: Set<String?> = [hover.id, selectedID]
+        let showsSeparator = previousID.map { !highlighted.contains($0) && !highlighted.contains(appID) } ?? false
+        content(hover.id == appID, showsSeparator)
     }
+}
+
+/// Render-only: the app the demo shows selected. Nil in the real app (the first row is selected).
+@MainActor
+enum ApplicationsScreenshotState {
+    static var selectedID: String?
 }

@@ -2,7 +2,8 @@ import AppKit
 import AppUpdaterCore
 import SwiftUI
 
-/// Standalone sheet: dry-run scan → user picks items → confirm → Move to Trash → summary.
+/// Uninstall sheet (demo `#sheet-uninstall`, 540 × 690): dry-run scan → pick items → confirm →
+/// Move to Trash → summary.
 struct UninstallSheet: View {
     typealias ScanAction = @Sendable () async throws -> UninstallPlan
     typealias UninstallAction = @Sendable (UninstallPlan, Set<URL>) async throws -> UninstallReport
@@ -11,8 +12,10 @@ struct UninstallSheet: View {
     let icon: NSImage
     let scan: ScanAction
     let uninstall: UninstallAction
-    /// Optional: offered when the app is running (e.g. `RunningAppTerminator`). Scan is retried afterwards.
+    /// Optional: offered when the app is running (e.g. `RunningAppTerminator`).
     var quitApp: (@Sendable () async throws -> Void)?
+    /// Optional: asks up front whether the app is open, so the "Quit" banner shows before trying.
+    var checkRunning: (@Sendable () async -> Bool)?
     /// Called once after an uninstall attempt completed (refresh the app list here).
     var onFinished: (UninstallReport) -> Void = { _ in }
 
@@ -22,8 +25,6 @@ struct UninstallSheet: View {
     @State private var isConfirming = false
     @State private var errorMessage: String?
     @State private var appIsRunning = false
-    /// Average color of the app icon, used for the hero glow.
-    @State private var iconTint: Color = Theme.Palette.danger
 
     enum Phase {
         case scanning
@@ -35,60 +36,65 @@ struct UninstallSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            UninstallHeader(app: app, icon: icon, tint: iconTint, subtitle: subtitle, teamIdentifier: integrity?.teamIdentifier)
-                .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.top, Theme.Spacing.xl + Theme.Spacing.xs)
-                .padding(.bottom, Theme.Spacing.l)
-            if let integrity, integrity.signatureProblem != nil || integrity.hasDuplicates {
-                UninstallIntegrityBanners(app: app, integrity: integrity)
-                    .padding(.horizontal, Theme.Spacing.xl)
-                    .padding(.bottom, Theme.Spacing.m)
-            }
-            if let errorMessage {
-                UninstallBanner(symbol: "exclamationmark.triangle.fill", tint: Theme.Palette.warning, title: errorMessage) {
-                    if appIsRunning, quitApp != nil {
-                        Button("Quit \(app.name)") { Task { await quitAndRetry() } }
-                    }
-                }
-                .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.bottom, Theme.Spacing.m)
-            }
+            UninstallHeader(app: app, icon: icon, result: resultLine, teamIdentifier: integrity?.teamIdentifier)
+            banners
             if let plan = activePlan {
                 UninstallReclaimSummary(
                     bytes: plan.totalSize(of: selection),
                     selectedCount: selection.count,
-                    totalCount: plan.leftovers.count + 1
+                    totalCount: plan.items.count
                 )
-                .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.bottom, Theme.Spacing.s)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(.opacity)
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             footer
-                .padding(.horizontal, Theme.Spacing.l + 4)
-                .padding(.vertical, Theme.Spacing.m)
-                .glassSheetFooter()
         }
-        .frame(width: 520, height: 720)
-        .sheetBackdrop()
+        .frame(width: 540, height: 690)
+        .background(Theme.Palette.canvas)
+        .environment(\.isOnBackdrop, false)
         .animation(Theme.Motion.content, value: phaseKey)
-        .task {
-            iconTint = icon.dominantTint ?? Theme.Palette.danger
-            await runScan()
-        }
-        .confirmationDialog(
-            confirmationTitle,
-            isPresented: $isConfirming
-        ) {
-            Button("Move to Trash", role: .destructive) { Task { await runUninstall() } }
+        .task { await runScan() }
+        .task { if let checkRunning { appIsRunning = await checkRunning() } }
+        .alert(confirmationTitle, isPresented: $isConfirming) {
             Button("Cancel", role: .cancel) {}
+            Button("Move to Trash", role: .destructive) { Task { await runUninstall() } }
         } message: {
             Text("You can restore them from the Trash until it is emptied.")
         }
     }
 
-    // MARK: Content
+    // MARK: Parts
+
+    @ViewBuilder
+    private var banners: some View {
+        if appIsRunning, !isFinished {
+            UninstallBanner(
+                symbol: "exclamationmark.triangle",
+                tint: Theme.Palette.warning,
+                message: Text("\(app.name) is open.").fontWeight(.semibold) + Text(verbatim: " ")
+                    + Text("Quit it so its files aren't in use.")
+            ) {
+                if quitApp != nil {
+                    Button("Quit \(app.name)") { Task { await quitAndRetry() } }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 12)
+        }
+        if let errorMessage {
+            UninstallBanner(symbol: "exclamationmark.triangle", tint: Theme.Palette.warning, title: errorMessage) {
+                EmptyView()
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 12)
+        }
+        if let integrity, integrity.signatureProblem != nil || integrity.hasDuplicates {
+            UninstallIntegrityBanners(app: app, integrity: integrity)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 12)
+        }
+    }
 
     @ViewBuilder
     private var content: some View {
@@ -96,24 +102,16 @@ struct UninstallSheet: View {
         case .scanning:
             UninstallScanningView(appName: app.name)
         case .ready(let plan):
-            UninstallItemList(plan: plan, selection: $selection, isDisabled: false)
+            UninstallItemList(plan: plan, selection: $selection, isDisabled: false, appIcon: icon)
         case .trashing(let plan):
-            UninstallItemList(plan: plan, selection: $selection, isDisabled: true)
-                .opacity(0.6)
-                .overlay {
-                    HStack(spacing: Theme.Spacing.s) {
-                        ProgressView().controlSize(.small).tint(.white)
-                        Text("Moving to Trash…")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                    }
-                    .padding(.horizontal, Theme.Spacing.l + 2)
-                    .padding(.vertical, Theme.Spacing.m)
-                    .surface(.elevated, radius: Theme.Radius.xl)
-                    .glow(Theme.Palette.danger, radius: 24, opacity: 0.35)
-                }
+            ZStack {
+                UninstallItemList(plan: plan, selection: $selection, isDisabled: true, appIcon: icon)
+                    .opacity(0.6)
+                UninstallBusyPill()
+            }
         case .finished(let report):
-            ScrollView { UninstallSummary(report: report).padding(Theme.Spacing.xl) }
+            ScrollView { UninstallSummary(report: report) }
+                .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5) }
         case .refused(let reason):
             EmptyStateView(
                 symbol: "lock.fill",
@@ -121,58 +119,49 @@ struct UninstallSheet: View {
                 title: String(localized: "Can't uninstall this app"),
                 message: reason
             )
+            .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5) }
         }
     }
 
+    /// `.sh-foot`
     private var footer: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            if case .ready(let plan) = phase {
-                Text("\(plan.totalSize(of: selection).formatted(.byteCount(style: .file))) selected")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-            }
-            Spacer()
-            switch phase {
-            case .finished:
+        HStack(spacing: 8) {
+            if isFinished {
+                Spacer()
                 Button("Done") { dismiss() }
                     .buttonStyle(.primary)
                     .keyboardShortcut(.defaultAction)
-            case .ready:
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.secondary)
-                    .keyboardShortcut(.cancelAction)
-                Button(role: .destructive) { isConfirming = true } label: {
-                    Label("Move to Trash…", systemImage: "trash.fill")
-                }
-                .buttonStyle(.primary(tint: Theme.Palette.danger))
-                .controlSize(.large)
-                .disabled(selection.isEmpty)
-            default:
+            } else {
+                Text("Items go to the Trash — nothing is deleted.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.Palette.textTertiary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.secondary)
                     .keyboardShortcut(.cancelAction)
                     .disabled(isTrashing)
+                Button("Move to Trash…") { isConfirming = true }
+                    .buttonStyle(.primary(tint: Theme.Palette.danger))
+                    .disabled(!isReady || selection.isEmpty)
             }
         }
         .controlSize(.regular)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Theme.Palette.surface)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5) }
     }
 
-    private var subtitle: String {
-        switch phase {
-        case .finished(let report):
-            String(localized: "\(report.reclaimedBytes.formatted(.byteCount(style: .file))) moved to the Trash")
-        default:
-            app.isFromAppStore ? String(localized: "Uninstall · Mac App Store app") : String(localized: "Uninstall")
-        }
+    // MARK: State
+
+    private var resultLine: String? {
+        guard case .finished(let report) = phase else { return nil }
+        return String(localized: "\(CleanupFormat.preciseBytes(report.reclaimedBytes)) moved to the Trash")
     }
 
     private var integrity: BundleIntegrity? {
-        switch phase {
-        case .ready(let plan), .trashing(let plan): plan.integrity
-        default: nil
-        }
+        activePlan?.integrity
     }
 
     /// The plan whose selection is on screen (ready or trashing).
@@ -194,8 +183,18 @@ struct UninstallSheet: View {
         }
     }
 
+    private var isReady: Bool {
+        if case .ready = phase { return true }
+        return false
+    }
+
     private var isTrashing: Bool {
         if case .trashing = phase { return true }
+        return false
+    }
+
+    private var isFinished: Bool {
+        if case .finished = phase { return true }
         return false
     }
 
@@ -228,8 +227,12 @@ struct UninstallSheet: View {
             phase = .finished(report)
             onFinished(report)
         } catch {
-            appIsRunning = (error as? UninstallError).map { if case .appIsRunning = $0 { true } else { false } } ?? false
-            errorMessage = error.localizedDescription
+            let isRunningError = (error as? UninstallError).map { if case .appIsRunning = $0 { true } else { false } } ?? false
+            if isRunningError {
+                appIsRunning = true
+            } else {
+                errorMessage = error.localizedDescription
+            }
             phase = .ready(plan)
         }
     }

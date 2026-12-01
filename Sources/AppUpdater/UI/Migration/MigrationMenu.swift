@@ -3,7 +3,7 @@ import AppUpdaterCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// All Apps toolbar menu: export the app list for a new Mac, or import one to see what is missing.
+/// Applications toolbar menu (demo `#menu-migrate`): export the app list for a new Mac, or import one to see what is missing.
 struct MigrationMenu: View {
     let model: MigrationModel
     /// Every scanned app, not just the filtered ones on screen.
@@ -15,11 +15,19 @@ struct MigrationMenu: View {
             Button("Export as JSON…", systemImage: "curlybraces") { export(.json) }
             Divider()
             Button("Import App List…", systemImage: "square.and.arrow.down") { importList() }
+                .keyboardShortcut("o", modifiers: [.shift, .command])
         } label: {
-            if model.isWorking {
-                Label { Text("Migrate") } icon: { ProgressView().controlSize(.small) }
-            } else {
-                Label("Migrate", systemImage: "arrow.right.arrow.left")
+            HStack(spacing: 6) {
+                if model.isWorking {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.left.arrow.right").font(.system(size: 12, weight: .medium))
+                }
+                Text("Migrate")
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(Theme.Palette.textTertiary)
+                    .padding(.leading, -1)
             }
         }
         .menuStyle(.button)

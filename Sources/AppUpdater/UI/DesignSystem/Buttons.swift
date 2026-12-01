@@ -1,8 +1,25 @@
 import SwiftUI
 
-/// Glowing gradient capsule for the one primary action on a screen.
+/// Demo `.btn` metrics: 28 pt regular, 24 pt small (`.btn.sm`), 32 pt large.
+private struct ButtonMetrics {
+    let height: CGFloat
+    let horizontal: CGFloat
+    let font: CGFloat
+
+    init(_ size: ControlSize) {
+        switch size {
+        case .mini, .small: (height, horizontal, font) = (24, 10, 12)
+        case .large, .extraLarge: (height, horizontal, font) = (32, 16, 13.5)
+        default: (height, horizontal, font) = (28, 12, 13)
+        }
+    }
+}
+
+private let buttonShape = RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous)
+
+/// Accent button for the one primary action on a screen (`.btn.primary`).
 struct PrimaryButtonStyle: ButtonStyle {
-    /// Nil uses the violet → pink brand gradient.
+    /// Nil uses the accent.
     var tint: Color?
 
     func makeBody(configuration: Configuration) -> some View {
@@ -17,46 +34,31 @@ struct PrimaryButtonStyle: ButtonStyle {
         @Environment(\.controlSize) private var controlSize
 
         var body: some View {
+            let metrics = ButtonMetrics(controlSize)
             configuration.label
-                .font(.system(size: metrics.font, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(.system(size: metrics.font, weight: .medium))
+                .foregroundStyle(Theme.Palette.onAccent)
                 .padding(.horizontal, metrics.horizontal)
-                .padding(.vertical, metrics.vertical)
-                .background(Capsule().fill(fill))
-                .overlay(
-                    Capsule().strokeBorder(
-                        LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom),
-                        lineWidth: 1
-                    )
-                )
-                .shadow(color: glowColor.opacity(isEnabled ? (isHovered ? 0.7 : 0.45) : 0), radius: isHovered ? 16 : 10, y: 4)
-                .offset(y: isHovered && !configuration.isPressed ? -1 : 0)
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .frame(height: metrics.height)
+                .background(buttonShape.fill(fill))
+                .overlay(buttonShape.fill(Color.black.opacity(configuration.isPressed ? 0.1 : 0)))
+                .overlay(buttonShape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5).mask(alignment: .top) {
+                    Rectangle().frame(height: 1)
+                })
+                .shadow(color: .black.opacity(0.15), radius: 0.5, y: 0.5)
                 .opacity(isEnabled ? 1 : 0.4)
-                .saturation(isEnabled ? 1 : 0)
-                .animation(Theme.Motion.press, value: configuration.isPressed)
-                .animation(Theme.Motion.hover, value: isHovered)
                 .onHover { isHovered = $0 }
-                .contentShape(Capsule())
+                .contentShape(buttonShape)
         }
 
-        private var fill: AnyShapeStyle {
-            if let tint { AnyShapeStyle(Theme.gradient(for: tint)) } else { AnyShapeStyle(Theme.brandGradient) }
-        }
-
-        private var glowColor: Color { tint ?? Theme.Palette.brand }
-
-        private var metrics: (font: CGFloat, horizontal: CGFloat, vertical: CGFloat) {
-            switch controlSize {
-            case .mini, .small: (11.5, 12, 5)
-            case .large, .extraLarge: (14, 20, 10)
-            default: (13, 16, 7.5)
-            }
+        private var fill: Color {
+            if let tint { return isHovered && isEnabled ? tint.opacity(0.9) : tint }
+            return isHovered && isEnabled ? Theme.Palette.brandHover : Theme.Palette.brand
         }
     }
 }
 
-/// Frosted glass capsule for secondary actions (row buttons, header extras).
+/// Bordered button for secondary actions (`.btn`).
 struct SecondaryButtonStyle: ButtonStyle {
     var tint: Color = Theme.Palette.textPrimary
 
@@ -72,32 +74,46 @@ struct SecondaryButtonStyle: ButtonStyle {
         @Environment(\.controlSize) private var controlSize
 
         var body: some View {
+            let metrics = ButtonMetrics(controlSize)
             configuration.label
                 .font(.system(size: metrics.font, weight: .medium))
                 .foregroundStyle(tint)
                 .padding(.horizontal, metrics.horizontal)
-                .padding(.vertical, metrics.vertical)
-                .background(Capsule().fill(Color.white.opacity(fillOpacity(configuration.isPressed))))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(isHovered ? 0.22 : 0.12), lineWidth: 1))
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .frame(height: metrics.height)
+                .background(buttonShape.fill(isHovered && isEnabled ? Theme.Palette.sunken : Theme.Palette.control))
+                .overlay(buttonShape.strokeBorder(Theme.Palette.controlLine, lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.08), radius: 0.5, y: 0.5)
+                .offset(y: configuration.isPressed ? 0.5 : 0)
                 .opacity(isEnabled ? 1 : 0.4)
-                .animation(Theme.Motion.press, value: configuration.isPressed)
-                .animation(Theme.Motion.hover, value: isHovered)
                 .onHover { isHovered = $0 }
-                .contentShape(Capsule())
+                .contentShape(buttonShape)
         }
+    }
+}
 
-        private func fillOpacity(_ isPressed: Bool) -> Double {
-            if isPressed { return 0.16 }
-            return isHovered ? 0.11 : 0.06
-        }
+/// Borderless text button (`.btn.plain`): secondary label, hover fill.
+struct PlainTextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        StyledBody(configuration: configuration)
+    }
 
-        private var metrics: (font: CGFloat, horizontal: CGFloat, vertical: CGFloat) {
-            switch controlSize {
-            case .mini, .small: (11.5, 11, 4.5)
-            case .large, .extraLarge: (14, 18, 10)
-            default: (12.5, 14, 7)
-            }
+    private struct StyledBody: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var isHovered = false
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.controlSize) private var controlSize
+
+        var body: some View {
+            let metrics = ButtonMetrics(controlSize)
+            configuration.label
+                .font(.system(size: metrics.font, weight: .medium))
+                .foregroundStyle(isHovered ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
+                .padding(.horizontal, metrics.horizontal)
+                .frame(height: metrics.height)
+                .background(buttonShape.fill(isHovered && isEnabled ? Theme.Palette.hoverFill : Color.clear))
+                .opacity(isEnabled ? 1 : 0.4)
+                .onHover { isHovered = $0 }
+                .contentShape(buttonShape)
         }
     }
 }
@@ -110,4 +126,8 @@ extension ButtonStyle where Self == PrimaryButtonStyle {
 extension ButtonStyle where Self == SecondaryButtonStyle {
     static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
     static func secondary(tint: Color) -> SecondaryButtonStyle { SecondaryButtonStyle(tint: tint) }
+}
+
+extension ButtonStyle where Self == PlainTextButtonStyle {
+    static var plainText: PlainTextButtonStyle { PlainTextButtonStyle() }
 }

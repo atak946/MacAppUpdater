@@ -17,45 +17,24 @@ private struct SurfaceModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background {
-                switch level {
-                case .inset:
-                    shape.fill(Color.white.opacity(0.035))
-                case .raised, .elevated:
-                    ZStack {
-                        shape.fill(Theme.Palette.glass)
-                        shape.fill(Color.white.opacity(level == .elevated ? 0.06 : 0.04))
-                    }
-                }
-            }
-            .overlay(shape.strokeBorder(edgeLight, lineWidth: 1).allowsHitTesting(false))
-            .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: shadowRadius / 2)
+            .background(shape.fill(fill))
+            .overlay(shape.strokeBorder(stroke, lineWidth: 0.5).allowsHitTesting(false))
+            .shadow(color: level == .elevated ? Theme.Palette.floatingShadow : .clear, radius: level == .elevated ? 8 : 0, y: 4)
     }
 
-    /// Light catching the top edge of the glass, fading towards the bottom.
-    private var edgeLight: LinearGradient {
-        let top = level == .elevated ? 0.26 : level == .raised ? 0.16 : 0.08
-        return LinearGradient(
-            colors: [.white.opacity(top), .white.opacity(0.03)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    private var shadowOpacity: Double {
+    private var fill: Color {
         switch level {
-        case .inset: 0
-        case .raised: 0.28
-        case .elevated: 0.45
+        case .inset: Theme.Palette.hoverFill
+        case .raised: Theme.Palette.surface
+        case .elevated: Theme.Palette.sunken
         }
     }
 
-    private var shadowRadius: CGFloat {
+    private var stroke: Color {
         switch level {
-        case .inset: 0
-        // Kept small on purpose: SwiftUI renders shadows on the CPU, cost grows with the radius.
-        case .raised: 6
-        case .elevated: 10
+        case .inset: Color.clear
+        case .raised: Theme.Palette.hairline
+        case .elevated: Theme.Palette.floatingLine
         }
     }
 }
@@ -88,12 +67,8 @@ private struct PageBackgroundModifier: ViewModifier {
     }
 }
 
-private enum GlowLimits {
-    static let maxRadius: CGFloat = 5
-}
-
 extension View {
-    /// Wraps the view in a frosted glass card. Apply padding before calling.
+    /// Wraps the view in a flat card with a hairline border. Apply padding before calling.
     func surface(_ level: SurfaceLevel = .raised, radius: CGFloat = Theme.Radius.l) -> some View {
         modifier(SurfaceModifier(level: level, radius: radius))
     }
@@ -112,9 +87,8 @@ extension View {
         .animation(Theme.Motion.hover, value: isHovered)
     }
 
-    /// Soft colored halo behind a view (buttons, orbs, icons).
+    /// Glows are gone in the Premium Mac direction; kept as a no-op so call sites compile.
     func glow(_ color: Color, radius: CGFloat = 14, opacity: Double = 0.55) -> some View {
-        // Shadows are blurred on the CPU on every redraw; a capped radius keeps the halo cheap.
-        shadow(color: color.opacity(opacity), radius: min(radius, GlowLimits.maxRadius))
+        self
     }
 }

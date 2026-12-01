@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Glossy rounded square with a white glyph on a tinted gradient and a soft halo.
+/// SF Symbol in the tint over a quiet graphite well; no gradients, no halo.
 struct IconTile: View {
     let symbol: String
     var tint: Color = Theme.Palette.brand
@@ -8,21 +8,13 @@ struct IconTile: View {
     var glows = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
         Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+            .font(.system(size: size * 0.5, weight: .medium))
+            .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(shape.fill(Theme.gradient(for: tint)))
-            .overlay(
-                // Glass highlight on the upper half.
-                shape.fill(
-                    LinearGradient(colors: [.white.opacity(0.32), .clear], startPoint: .top, endPoint: .center)
-                )
-            )
-            .overlay(shape.strokeBorder(.white.opacity(0.22), lineWidth: 0.5))
-            .shadow(color: tint.opacity(glows ? 0.6 : 0.25), radius: glows ? size * 0.4 : 3, y: 1)
+            .background(shape.fill(tint.opacity(0.13)))
+            .overlay(shape.strokeBorder(tint.opacity(0.18), lineWidth: 0.5))
             .accessibilityHidden(true)
     }
 }
@@ -136,13 +128,12 @@ struct StatTile: View {
         }
         .padding(Theme.Spacing.l + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            // Tint bloom in the corner, stronger on hover.
-            RadialGradient(colors: [tint.opacity(isHovered ? 0.32 : 0.16), .clear], center: .topLeading, startRadius: 0, endRadius: 160)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.l, style: .continuous))
+        .surface(.raised)
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.l, style: .continuous)
+                .fill(isHovered ? Theme.Palette.hoverFill : Color.clear)
+                .allowsHitTesting(false)
         )
-        .surface(isHovered ? .elevated : .raised)
-        .offset(y: isHovered ? -2 : 0)
         .animation(Theme.Motion.hover, value: isHovered)
         .contentShape(Rectangle())
     }
@@ -160,11 +151,11 @@ struct ProgressRing<Label: View>: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.07), lineWidth: lineWidth)
+            Circle().stroke(Theme.Palette.track, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: max(0.001, min(value, 1)))
                 .stroke(
-                    AngularGradient(colors: [tint.opacity(0.35), tint, tint], center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * max(value, 0.01))),
+                    tint,
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
@@ -188,19 +179,14 @@ struct ScanOrb<Content: View>: View {
 
     var body: some View {
         ZStack {
-            // Outer bloom.
-            Circle()
-                .fill(RadialGradient(colors: [tint.opacity(0.55), .clear], center: .center, startRadius: diameter * 0.2, endRadius: diameter * 0.75))
-                .frame(width: diameter * 1.5, height: diameter * 1.5)
-                .scaleEffect(breathe ? 1.06 : 0.96)
             // Track + ring.
             Circle()
-                .stroke(Color.white.opacity(0.08), lineWidth: ringWidth)
+                .stroke(Theme.Palette.track, lineWidth: ringWidth)
                 .frame(width: diameter, height: diameter)
             Circle()
                 .trim(from: 0, to: isActive ? 0.72 : max(0.001, min(progress, 1)))
                 .stroke(
-                    AngularGradient(colors: [Theme.Palette.brandTertiary, tint, Theme.Palette.brandSecondary, Theme.Palette.brandTertiary], center: .center),
+                    tint,
                     style: StrokeStyle(lineWidth: ringWidth, lineCap: .round)
                 )
                 .frame(width: diameter, height: diameter)
@@ -208,11 +194,9 @@ struct ScanOrb<Content: View>: View {
                 .glow(tint, radius: 12, opacity: 0.8)
             // Glass core.
             Circle()
-                .fill(Theme.Palette.glass)
-                .overlay(Circle().fill(RadialGradient(colors: [tint.opacity(0.35), Theme.Palette.canvas.opacity(0.4)], center: .init(x: 0.35, y: 0.25), startRadius: 0, endRadius: diameter * 0.6)))
-                .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.02)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                .fill(Theme.Palette.surface)
+                .overlay(Circle().strokeBorder(Theme.Palette.hairline, lineWidth: 0.5))
                 .frame(width: diameter - ringWidth * 4, height: diameter - ringWidth * 4)
-                .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
             content
         }
         .frame(width: diameter * 1.15, height: diameter * 1.15)
@@ -253,26 +237,19 @@ struct EmptyStateView: View {
         VStack(spacing: Theme.Spacing.l) {
             ZStack {
                 Circle()
-                    .fill(RadialGradient(colors: [tint.opacity(0.45), .clear], center: .center, startRadius: 0, endRadius: 70))
-                    .frame(width: 140, height: 140)
-                Circle()
-                    .fill(Theme.Palette.glass)
-                    .overlay(Circle().fill(tint.opacity(0.14)))
-                    .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-                    .frame(width: 84, height: 84)
+                    .fill(tint.opacity(0.1))
+                    .frame(width: 64, height: 64)
                 if let symbol {
                     Image(systemName: symbol)
-                        .font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(LinearGradient(colors: [.white, tint], startPoint: .top, endPoint: .bottom))
-                        .glow(tint, radius: 10, opacity: 0.7)
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(tint)
                 } else {
                     ProgressView().controlSize(.regular).tint(.white)
                 }
             }
             VStack(spacing: Theme.Spacing.s) {
                 Text(title)
-                    .font(.system(size: 22, weight: .bold))
-                    .tracking(-0.3)
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.textGradient)
                     .multilineTextAlignment(.center)
                 if let message {
@@ -286,7 +263,6 @@ struct EmptyStateView: View {
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .buttonStyle(.primary)
-                    .controlSize(.large)
                     .padding(.top, Theme.Spacing.xs)
             }
         }
@@ -310,8 +286,7 @@ struct StatusPill: View {
         .foregroundStyle(tint)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(tint.opacity(0.16)))
-        .overlay(Capsule().strokeBorder(tint.opacity(0.28), lineWidth: 0.5))
+        .background(Capsule().fill(tint.opacity(0.12)))
         .fixedSize()
     }
 }
@@ -323,7 +298,7 @@ struct GlassDivider: View {
     var body: some View {
         Rectangle()
             .fill(Theme.Palette.hairline)
-            .frame(height: 1)
+            .frame(height: 0.5)
             .padding(.leading, leadingInset)
     }
 }

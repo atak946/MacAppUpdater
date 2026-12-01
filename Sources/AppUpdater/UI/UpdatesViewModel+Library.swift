@@ -10,10 +10,23 @@ extension UpdatesViewModel {
         // Before the first scan there's nothing to analyze; an empty report would stick.
         guard let collector = services.insights, !isLoadingInsights, !installedApps.isEmpty else { return }
         isLoadingInsights = true
-        defer { isLoadingInsights = false }
+        insightsProgress = InsightsProgress(total: installedApps.count)
+        defer {
+            isLoadingInsights = false
+            insightsProgress = nil
+        }
+        let report: @Sendable (InsightsProgress) -> Void = { [weak self] progress in
+            Task { @MainActor in self?.recordInsightsProgress(progress) }
+        }
         insights = await collector.collect(
-            apps: installedApps, updates: updates, vendorManagement: vendorManagementCache
+            apps: installedApps, updates: updates, vendorManagement: vendorManagementCache, onProgress: report
         )
+    }
+
+    /// Keeps the newest report; late or out-of-order hops from the collector's tasks are dropped.
+    private func recordInsightsProgress(_ progress: InsightsProgress) {
+        guard isLoadingInsights, progress.sequence >= (insightsProgress?.sequence ?? 0) else { return }
+        insightsProgress = progress
     }
 
     /// Warnings for an app, most severe first. Before insights were collected, only the cheap

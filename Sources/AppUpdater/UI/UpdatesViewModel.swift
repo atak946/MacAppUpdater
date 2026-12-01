@@ -8,6 +8,29 @@ protocol UpdateChecking: Sendable {
     func checkAll(_ apps: [InstalledApp]) async -> [AvailableUpdate]
     /// One result per app (matched source, latest version, errors), in input order.
     func checkAllDetailed(_ apps: [InstalledApp]) async -> [UpdateCheckResult]
+    /// Same, reporting `(checked, total)` as apps finish (Coverage's loading card).
+    func checkAllDetailed(
+        _ apps: [InstalledApp],
+        onProgress: @escaping @Sendable (_ checked: Int, _ total: Int) -> Void
+    ) async -> [UpdateCheckResult]
+}
+
+extension UpdateChecking {
+    /// Checkers without progress report once, when everything is done.
+    func checkAllDetailed(
+        _ apps: [InstalledApp],
+        onProgress: @escaping @Sendable (_ checked: Int, _ total: Int) -> Void
+    ) async -> [UpdateCheckResult] {
+        let results = await checkAllDetailed(apps)
+        onProgress(results.count, apps.count)
+        return results
+    }
+}
+
+/// How far the running check is: apps answered out of apps checked.
+struct CheckProgress: Equatable, Sendable {
+    let checked: Int
+    let total: Int
 }
 
 /// Reports whether the privileged helper can install packages. Implemented by `HelperClient`.
@@ -57,6 +80,10 @@ struct UpdateServices {
     var versionAliases: (any InstalledVersionAliasing)?
     /// Formats extension-less downloads proved to be, per app and host.
     var detectedFormats: (any DetectedFormatStoring)?
+    /// Failing-check streaks for Coverage's "Failing since"; nil (tests, screenshots) skips them.
+    var checkFailures: (any CheckFailureRecording)?
+    /// Which CVEs in security updates are exploited in the wild (CISA KEV); nil skips the lookup.
+    var exploitedVulnerabilities: (any ExploitedVulnerabilityProviding)?
 }
 
 /// Detects vendor-managed apps. Implemented by the core `VendorManagementDetector`.
@@ -92,6 +119,12 @@ final class UpdatesViewModel {
 
     private(set) var state: State = .idle
     private(set) var lastChecked: Date?
+    /// Apps answered so far while a check runs; nil otherwise.
+    private(set) var checkProgress: CheckProgress?
+    /// How long the last complete check took (sources only, not the scan).
+    private(set) var lastCheckDuration: TimeInterval?
+    /// Apps whose check keeps failing, keyed by bundle id (from `services.checkFailures`).
+    private(set) var checkFailureStreaks: [String: CheckFailureStreak] = [:]
     private(set) var installedApps: [InstalledApp] = []
     private(set) var exclusions: ExclusionRules
     private(set) var checkResults: [String: UpdateCheckResult] = [:]
@@ -101,6 +134,8 @@ final class UpdatesViewModel {
     var installStates: [AvailableUpdate.ID: InstallState] = [:]
     var downloadProgress: [AvailableUpdate.ID: DownloadProgress] = [:]
     var downloadStarts: [AvailableUpdate.ID: Date] = [:]
+    /// Size of the finished download, kept until the install ends (for the history entry).
+    var downloadedBytes: [AvailableUpdate.ID: Int64] = [:]
     /// Package size from a HEAD request, known before the download starts.
     var downloadSizes: [AvailableUpdate.ID: Int64] = [:]
     /// What the server said about extension-less downloads (file name, MIME type).
@@ -111,10 +146,14 @@ final class UpdatesViewModel {
     var history: [UpdateHistoryEntry] = []
     var insights: InsightsReport?
     var isLoadingInsights = false
+    /// Per-measurement progress while insights are collected; nil otherwise.
+    var insightsProgress: InsightsProgress?
     /// Last revert / uninstall problem, shown as an alert.
     var actionError: String?
     /// Published / first-seen dates keyed by `AvailableUpdate.id`, refreshed after every check.
     var releaseDates: [String: ReleaseDate] = [:]
+    /// CVE ids from pending security updates that are known to be exploited in the wild.
+    var exploitedCVEs: Set<String> = []
     /// Planner verdicts from the last scheduled run, keyed by `AvailableUpdate.id`.
     var lastAutoInstallDecisions: [String: AutoInstallDecision] = [:]
     /// Vendor updaters owning apps, keyed by bundle id; detected once per scan.
@@ -236,7 +275,16 @@ final class UpdatesViewModel {
             let apps = try await scanner.scan()
             installedApps = apps
             state = .checking
-            let results = await reconcileInstalledVersions(await checker.checkAllDetailed(apps))
+            let checkStart = Date()
+            checkProgress = CheckProgress(checked: 0, total: apps.count)
+            let report: @Sendable (Int, Int) -> Void = { [weak self] checked, total in
+                Task { @MainActor in self?.recordCheckProgress(checked: checked, total: total) }
+            }
+            let checked = await checker.checkAllDetailed(apps, onProgress: report)
+            checkProgress = nil
+            lastCheckDuration = Date().timeIntervalSince(checkStart)
+            if let failures = services.checkFailures { checkFailureStreaks = await failures.record(checked) }
+            let results = await reconcileInstalledVersions(checked)
             checkResults = Dictionary(results.map { ($0.app.bundleIdentifier, $0) }) { first, _ in first }
             let found = results.compactMap(\.update)
                 .sorted { $0.app.name.localizedCaseInsensitiveCompare($1.app.name) == .orderedAscending }
@@ -247,6 +295,7 @@ final class UpdatesViewModel {
             state = .loaded(found)
             lastChecked = .now
             Task { await loadDownloadSizes(for: found) }
+            Task { await loadExploitedCVEs(for: found) }
             await refreshHelperStatus()
             await refreshBackups()
             return updates
@@ -255,6 +304,12 @@ final class UpdatesViewModel {
             state = .failed(error.localizedDescription)
             return []
         }
+    }
+
+    /// Ignores reports that arrive after the check ended (they hop to the main actor late).
+    private func recordCheckProgress(checked: Int, total: Int) {
+        guard state == .checking, let current = checkProgress, checked >= current.checked else { return }
+        checkProgress = CheckProgress(checked: checked, total: total)
     }
 
     @discardableResult
@@ -335,6 +390,11 @@ final class UpdatesViewModel {
 
     func setCeiling(_ prefix: String?, forBundleIdentifier bundleIdentifier: String) {
         applyExclusions(exclusions.capping(bundleIdentifier, at: prefix))
+    }
+
+    /// Puts back the exclusion rules saved before an ignore / include (the Coverage undo toast).
+    func restoreExclusions(_ rules: ExclusionRules) {
+        applyExclusions(rules)
     }
 
     /// Re-reads after saving so administrator-forced ignores reappear (they can't be removed).

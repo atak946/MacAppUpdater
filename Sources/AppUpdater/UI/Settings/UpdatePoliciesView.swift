@@ -25,9 +25,8 @@ struct UpdatePoliciesView: View {
             Section {
                 Toggle("Install updates automatically", isOn: globalBinding)
                     .managedLock(managed.isDefaultPolicyLocked)
-                Text("Applies to apps updated from a disk image or zip. App Store apps and installer packages always ask first.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            } footer: {
+                SettingsFootnote("Applies to apps updated from a disk image or zip. App Store apps and installer packages always ask first.")
             }
             DeferralSection(policies: policies, isLocked: managed.isManaged(.deferralDays), onChange: onChange)
             InstallConditionsSection(
@@ -38,6 +37,7 @@ struct UpdatePoliciesView: View {
             Section {
                 TextField("Filter apps", text: $searchText, prompt: Text("Filter apps"))
                     .textFieldStyle(.roundedBorder)
+                    .labelsHidden()
                 ForEach(filteredApps) { app in
                     PolicyOverrideRow(
                         app: app,
@@ -149,11 +149,10 @@ private struct DeferralSection: View {
                 LabeledContent("Wait after release", value: label(for: policies.deferralDays))
             }
             .managedLock(isLocked)
-            Text("Gives a new release time to prove itself before it installs unattended. When a source publishes no release date, the day the update was first seen is used.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         } header: {
             Text("Soak period")
+        } footer: {
+            SettingsFootnote("Gives a new release time to prove itself before it installs unattended. When a source publishes no release date, the day the update was first seen is used.")
         }
     }
 

@@ -2,155 +2,225 @@ import AppKit
 import MaintenanceCore
 import SwiftUI
 
-/// Privacy permissions grouped by service, or a Full Disk Access notice when TCC is unreadable.
+/// "App permissions": the privacy permissions grouped by service, a Full Disk Access request when the
+/// database can't be read, or an empty state.
 struct SecurityPermissionsSection: View {
     let model: SecurityModel
-
-    @State private var searchText = ""
+    let content: SecurityPageContent
+    @Binding var filter: SecurityPermissionFilter
+    let selection: SecuritySelection?
+    let onSelect: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            SectionHeader(eyebrow: String(localized: "PRIVACY"), title: String(localized: "App permissions")) {
-                if model.permissions != nil, !model.needsFullDiskAccess {
-                    GlassSearchField(prompt: String(localized: "Search apps and permissions"), text: $searchText)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            DemoSectionHead(
+                title: String(localized: "App permissions"),
+                count: model.needsFullDiskAccess ? nil : model.allPermissions.count
+            ) {
+                if !model.needsFullDiskAccess { filterControl }
             }
+            Text("Apps you allowed to use your camera, microphone, screen, files or keystrokes. Anything you don't recognize or no longer use can be switched off in Privacy & Security.")
+                .font(.system(size: 12))
+                .lineSpacing(2)
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .frame(maxWidth: 560, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
             if model.needsFullDiskAccess {
-                SecurityAccessNotice(onReturn: model.refreshPermissions)
-            } else if model.permissions != nil {
-                groups
+                SecurityFullDiskAccessCard(model: model)
+            } else {
+                list
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // The user may grant Full Disk Access in System Settings and come back.
-            if model.needsFullDiskAccess { model.refreshPermissions() }
-        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+    }
+
+    private var filterControl: some View {
+        DemoSegmented(
+            items: [
+                .init(option: .all, title: String(localized: "All"), count: model.allPermissions.count),
+                .init(
+                    option: .flagged, title: String(localized: "Flagged"), count: model.flaggedCount,
+                    countTint: model.flaggedCount > 0 ? Theme.Palette.warning : nil
+                ),
+            ],
+            selection: $filter
+        )
     }
 
     @ViewBuilder
-    private var groups: some View {
-        let groups = model.permissionGroups(matching: searchText)
+    private var list: some View {
+        let groups = content.permissionGroups
         if groups.isEmpty {
-            Text(searchText.isEmpty
-                ? String(localized: "No apps have asked for these permissions.")
-                : String(localized: "No apps match “\(searchText)”."))
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.Palette.textSecondary)
-                .frame(maxWidth: .infinity, minHeight: 60)
-                .surface(.inset, radius: Theme.Radius.m)
+            emptyState.demoCard()
         } else {
-            ForEach(groups) { group in
-                PermissionGroupCard(group: group, model: model)
-            }
-        }
-    }
-}
-
-/// One service: header with a deep link, then a row per app.
-private struct PermissionGroupCard: View {
-    let group: SecurityModel.PermissionGroup
-    let model: SecurityModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(spacing: Theme.Spacing.s) {
-                IconTile(symbol: group.service.symbol, tint: group.service.tint, size: 26)
-                Text(group.service.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                Text("\(group.entries.count)")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Theme.Palette.textTertiary)
-                Spacer()
-                Button("Open Privacy Settings") { SecurityModel.open(group.service.settingsURL) }
-                    .buttonStyle(.secondary)
-                    .controlSize(.small)
-            }
             VStack(spacing: 0) {
-                ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
-                    if index > 0 { GlassDivider(leadingInset: 34) }
-                    PermissionRow(entry: entry, icon: model.icon(for: entry))
+                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                    if index > 0 { Rectangle().fill(Theme.Palette.hairlineStrong).frame(height: 0.5) }
+                    groupView(group)
                 }
             }
+            .demoCard()
         }
-        .padding(Theme.Spacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface(.raised, radius: Theme.Radius.m)
-    }
-}
-
-/// App icon, name, flags and Allowed/Denied.
-private struct PermissionRow: View {
-    let entry: PermissionEntry
-    let icon: NSImage
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Image(nsImage: icon)
-                .resizable()
-                .frame(width: 24, height: 24)
-                .opacity(entry.appURL == nil ? 0.5 : 1)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(entry.appName)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                    .lineLimit(1)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Palette.textTertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-            }
-            Spacer(minLength: Theme.Spacing.s)
-            ForEach(entry.flags.sorted { $0.rawValue < $1.rawValue }, id: \.self) { flag in
-                StatusPill(title: flag.title, tint: Theme.Palette.warning)
-            }
-            StatusPill(
-                title: entry.isAllowed ? String(localized: "Allowed") : String(localized: "Denied"),
-                symbol: entry.isAllowed ? "checkmark" : "xmark",
-                tint: entry.isAllowed ? Theme.Palette.success : Theme.Palette.textTertiary
-            )
-        }
-        .padding(.vertical, 6)
     }
 
-    private var subtitle: String? {
-        if let lastUsed = entry.lastUsed {
-            return String(localized: "Last opened \(lastUsed.formatted(.relative(presentation: .named)))")
+    private var emptyState: some View {
+        let isSearching = !content.search.trimmingCharacters(in: .whitespaces).isEmpty
+        return VStack(spacing: 4) {
+            Image(systemName: isSearching ? "magnifyingglass" : "checkmark.circle")
+                .font(.system(size: 18))
+                .foregroundStyle(Theme.Palette.textTertiary)
+            Text(emptyMessage(isSearching: isSearching))
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .multilineTextAlignment(.center)
         }
-        return entry.appName == entry.client ? nil : entry.client
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 26)
+        .padding(.horizontal, 16)
     }
-}
 
-/// Inline card asking for Full Disk Access, which reading the permission databases requires.
-private struct SecurityAccessNotice: View {
-    let onReturn: () -> Void
+    private func emptyMessage(isSearching: Bool) -> String {
+        if isSearching { return String(localized: "No apps match “\(content.search)”.") }
+        if filter == .flagged { return String(localized: "No flagged permissions. Every app with access is installed and in use.") }
+        return String(localized: "No apps have asked for these permissions.")
+    }
 
-    var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.m) {
-            IconTile(symbol: "lock.shield.fill", tint: Theme.Palette.warning, size: 26)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("Full Disk Access needed to list app permissions")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                Text("macOS keeps privacy permissions in a protected database. Grant access, then come back to App Updater.")
-                    .font(.system(size: 12))
+    private func groupView(_ group: SecurityModel.PermissionGroup) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: group.service.glyph)
+                    .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: Theme.Spacing.s) {
-                    Button("Open Privacy Settings…", action: FullDiskAccess.openSettings)
-                        .buttonStyle(.secondary)
-                    Button("Check Again", action: onReturn)
-                        .buttonStyle(.secondary)
+                    .frame(width: 16)
+                (Text(group.service.title).fontWeight(.semibold)
+                    + Text(verbatim: "  \(group.entries.count)").fontWeight(.medium).foregroundStyle(Theme.Palette.textTertiary))
+                    .font(.system(size: 12))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                DemoLinkButton(title: String(localized: "Open in Privacy & Security"), isExternal: true) {
+                    model.openSettings(group.service.settingsURL)
                 }
-                .controlSize(.small)
-                .padding(.top, Theme.Spacing.xxs)
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 12)
+            .frame(height: 34)
+            .background(Theme.Palette.sunken)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5) }
+            ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
+                SecurityPermissionRow(
+                    entry: entry, model: model, isSelected: selection == .app(entry.client),
+                    showsSeparator: index > 0 && !isNeighbourOfSelection(group.entries, index),
+                    onSelect: { onSelect(entry.client) }
+                )
+                .id(SecuritySelection.app(entry.client))
             }
         }
-        .padding(Theme.Spacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface(.inset, radius: Theme.Radius.m)
     }
+
+    private func isNeighbourOfSelection(_ entries: [PermissionEntry], _ index: Int) -> Bool {
+        [entries[index].client, entries[index - 1].client].contains { selection == .app($0) }
+    }
+}
+
+/// `.prow`: one app holding one permission.
+private struct SecurityPermissionRow: View {
+    let entry: PermissionEntry
+    let model: SecurityModel
+    let isSelected: Bool
+    let showsSeparator: Bool
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(nsImage: model.icon(for: entry))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 28, height: 28)
+                .opacity(entry.flags.contains(.notInstalled) ? 0.5 : 1)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(entry.appName).font(.system(size: 13, weight: .medium))
+                    if let flag = entry.flags.sorted(by: { $0.title < $1.title }).first {
+                        SecurityFlagPill(title: flag.title).help(flag.reason)
+                    }
+                }
+                Text(SecurityPermissionCopy.subtitle(for: entry))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            actions.opacity(isHovered || isSelected ? 1 : 0)
+            SecurityAllowState(isAllowed: entry.isAllowed).frame(width: 74, alignment: .trailing)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 48)
+        .background(isSelected ? Theme.Palette.selectionFill : isHovered ? Theme.Palette.hoverFill : .clear)
+        .overlay(alignment: .top) {
+            if showsSeparator && !isHovered && !isSelected { DemoRowSeparator(leading: 54) }
+        }
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .onTapGesture(perform: onSelect)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 2) {
+            if let url = entry.appURL {
+                Button { SecurityModel.revealInFinder(url) } label: { Image(systemName: "arrow.up.forward.app") }
+                    .buttonStyle(IconButtonStyle())
+                    .help("Show in Finder")
+            }
+            Button("Remove Access…") { model.openSettings(entry.service.settingsURL) }
+                .buttonStyle(.secondary)
+                .controlSize(.small)
+                .help("Opens the \(entry.service.title) list in Privacy & Security, where you can switch the app off.")
+        }
+    }
+}
+
+/// `.allow`: "✓ Allowed" or "✕ Denied".
+struct SecurityAllowState: View {
+    let isAllowed: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: isAllowed ? "checkmark" : "xmark").font(.system(size: 9.5, weight: .bold))
+            Text(isAllowed ? LocalizedStringKey("Allowed") : LocalizedStringKey("Denied"))
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(isAllowed ? Theme.Palette.textSecondary : Theme.Palette.textTertiary)
+        .fixedSize()
+    }
+}
+
+/// `.pill`: amber flag next to an app name.
+struct SecurityFlagPill: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(Theme.Palette.warning)
+            .padding(.horizontal, 6)
+            .frame(height: 16)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.Palette.warning.opacity(0.13)))
+            .fixedSize()
+    }
+}
+
+/// Text shared by permission rows and the app inspector.
+enum SecurityPermissionCopy {
+    /// "Last opened today", or the identifier of an app that is gone.
+    static func subtitle(for entry: PermissionEntry) -> String {
+        if entry.flags.contains(.notInstalled) || entry.appURL == nil { return entry.client }
+        guard let lastUsed = entry.lastUsed else { return String(localized: "Never opened") }
+        return String(localized: "Last opened \(relativeDay(lastUsed))")
+    }
+
+    static func relativeDay(_ date: Date) -> String { RelativeDay.text(date) }
 }

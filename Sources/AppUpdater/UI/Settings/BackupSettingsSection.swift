@@ -12,7 +12,7 @@ struct BackupSettingsSection: View {
     @AppStorage(BackupSettings.retentionDaysKey) private var retentionDays = BackupSettings.defaultRetentionDays
 
     var body: some View {
-        Section("Backups") {
+        Section {
             Toggle("Back up apps before updating", isOn: $isEnabled)
             Picker("Keep backups for", selection: $retentionDays) {
                 ForEach(BackupSettings.retentionDayChoices, id: \.self) { days in
@@ -20,9 +20,13 @@ struct BackupSettingsSection: View {
                 }
             }
             .disabled(!isEnabled)
+        } header: {
+            Text("Backups")
+        } footer: {
             Text(footnote)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .onChange(of: isEnabled) { _, _ in onChange() }
         .onChange(of: retentionDays) { _, _ in onChange() }

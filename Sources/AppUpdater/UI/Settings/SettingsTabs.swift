@@ -76,13 +76,14 @@ private struct SelfUpdateSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("App Updater") {
+            Section {
                 LabeledContent("Version", value: Self.appVersion)
                 CheckForAppUpdatesView(selfUpdater: selfUpdater)
+            } header: {
+                Text("App Updater")
+            } footer: {
                 if !selfUpdater.isActive {
-                    Text("Self-update is available in the packaged App Updater.app.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingsFootnote("Self-update is available in the packaged App Updater.app.")
                 }
             }
         }

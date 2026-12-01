@@ -1,105 +1,96 @@
 import AppUpdaterCore
 import SwiftUI
 
-/// The app's "Check-up" home: a borderless health hero, key stats and previews of pending and recent updates.
+/// The app's home (Premium Mac "Overview"): verdict, a prioritized "Needs you" list across areas,
+/// four health tiles, then storage, live activity, recent updates and startup items.
 struct OverviewView: View {
     let viewModel: UpdatesViewModel
     let formulaeModel: FormulaeModel
+    let securityModel: SecurityModel
+    let cleanupModel: CleanupModel
+    let startupModel: StartupModel
+    let monitorModel: MonitorModel
     /// Switches the sidebar selection.
     let onNavigate: (SidebarItem) -> Void
     /// Opens the detail sheet for a history entry's app.
     let onSelectHistory: (UpdateHistoryEntry) -> Void
 
-    @State private var hasAppeared = false
+    /// "Not now" dismissals last for this session only.
+    @State private var dismissedTaskIDs: Set<String> = []
+    @State private var volume = VolumeCapacity.startupVolume()
 
     var body: some View {
+        let tasks = visibleTasks
+        let storage = storageSummary
         ScrollView {
-            VStack(spacing: Theme.Spacing.xl) {
-                // Sized by its content so the stats and cards stay above the fold.
-                OverviewHero(viewModel: viewModel, health: health)
-                    .padding(.vertical, Theme.Spacing.s)
-                    .overviewEntrance(order: 0, isVisible: hasAppeared)
-                OverviewStatsRow(
-                    viewModel: viewModel, formulaeModel: formulaeModel, health: health, onNavigate: onNavigate
+            VStack(alignment: .leading, spacing: OverviewStyle.sectionGap) {
+                OverviewHeader(viewModel: viewModel, openTasks: tasks.filter { !$0.isDone })
+                    .padding(.top, 22)
+                    .padding(.bottom, -4)
+                OverviewNeedsYouSection(tasks: tasks, viewModel: viewModel) { dismissedTaskIDs.insert($0.id) }
+                OverviewHealthRow(
+                    viewModel: viewModel, securityModel: securityModel, monitorModel: monitorModel,
+                    storage: storage, onNavigate: onNavigate
                 )
-                .overviewEntrance(order: 1, isVisible: hasAppeared)
-                cards
-                    .overviewEntrance(order: 2, isVisible: hasAppeared)
+                twoColumns {
+                    OverviewStorageCard(storage: storage, cleanupModel: cleanupModel, onNavigate: onNavigate)
+                } trailing: {
+                    OverviewLiveCard(model: monitorModel)
+                }
+                twoColumns {
+                    OverviewRecentCard(viewModel: viewModel, onNavigate: onNavigate, onSelect: onSelectHistory)
+                } trailing: {
+                    OverviewStartupCard(model: startupModel, onNavigate: onNavigate)
+                }
             }
-            .padding(.horizontal, Theme.Spacing.page)
-            .padding(.bottom, Theme.Spacing.page)
+            .padding(.horizontal, OverviewStyle.pageInset)
+            .padding(.bottom, 36)
             .frame(maxWidth: Theme.Spacing.contentWidth)
             .frame(maxWidth: .infinity)
-            .animation(Theme.Motion.content, value: health)
         }
         .scrollIndicators(.automatic)
         .pageBackground()
-        .onAppear { hasAppeared = true }
+        .monitorObservation(monitorModel, demand: .processes)
+        .onAppear(perform: loadCheapData)
+        .task { await startupModel.loadIfNeeded() }
         .task(id: viewModel.installedApps.count) { if viewModel.insights == nil { await viewModel.refreshInsights() } }
+        .onChange(of: cleanupModel.state) { volume = VolumeCapacity.startupVolume() }
     }
 
-    // MARK: Cards
+    /// Equal-height pair of cards, as in the demo's two-column rows.
+    private func twoColumns(
+        @ViewBuilder leading: () -> some View, @ViewBuilder trailing: () -> some View
+    ) -> some View {
+        HStack(alignment: .top, spacing: OverviewStyle.columnGap) {
+            leading().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            trailing().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
 
-    /// Side by side on wide windows, stacked otherwise.
-    private var cards: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: Theme.Spacing.l) {
-                readyCard.frame(minWidth: 460)
-                recentCard.frame(minWidth: 300, maxWidth: 380)
-            }
-            VStack(spacing: Theme.Spacing.l) {
-                readyCard
-                recentCard
-            }
+    // MARK: Data
+
+    private var visibleTasks: [OverviewTask] {
+        OverviewTaskBuilder(
+            viewModel: viewModel, formulaeModel: formulaeModel, securityModel: securityModel,
+            cleanupModel: cleanupModel, startupModel: startupModel, navigate: onNavigate
+        )
+        .tasks()
+        .filter { !dismissedTaskIDs.contains($0.id) }
+    }
+
+    private var storageSummary: OverviewStorage? {
+        volume.map {
+            OverviewStorage(
+                volume: $0, applicationsBytes: viewModel.insights?.totalSizeInBytes,
+                reclaimable: OverviewReclaimable(report: cleanupModel.report)
+            )
         }
     }
 
-    private var readyCard: some View {
-        OverviewReadyCard(viewModel: viewModel) { onNavigate(.updates) }
-    }
-
-    private var recentCard: some View {
-        OverviewRecentCard(viewModel: viewModel, onSeeAll: { onNavigate(.history) }, onSelect: onSelectHistory)
-    }
-
-    // MARK: Health
-
-    private var health: OverviewHealth {
-        OverviewHealth(
-            pendingUpdates: viewModel.pendingUpdates.count,
-            warnings: viewModel.insights?.totalWarnings ?? 0,
-            untrackedApps: viewModel.coverageReport?.untracked.count ?? 0
-        )
-    }
-}
-
-// MARK: - Entrance
-
-/// Staggered fade + rise for Overview sections; a plain fade when Reduce Motion is on.
-private struct OverviewEntrance: ViewModifier {
-    let order: Int
-    let isVisible: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let stagger = 0.08
-    private static let rise: CGFloat = 18
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(isVisible ? 1 : 0)
-            .offset(y: isVisible || reduceMotion ? 0 : Self.rise)
-            .animation(
-                reduceMotion
-                    ? .easeOut(duration: 0.2)
-                    : Theme.Motion.content.delay(Double(order) * Self.stagger),
-                value: isVisible
-            )
-    }
-}
-
-private extension View {
-    func overviewEntrance(order: Int, isVisible: Bool) -> some View {
-        modifier(OverviewEntrance(order: order, isVisible: isVisible))
+    /// Read-only checks that are cheap enough to run on every first visit; never a cleanup scan.
+    private func loadCheapData() {
+        securityModel.runIfNeeded()
+        volume = VolumeCapacity.startupVolume()
     }
 }

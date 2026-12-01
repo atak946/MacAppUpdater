@@ -26,6 +26,10 @@ final class DiskUsageModel {
     var actionError: String?
     /// Folders being measured again on their own; their rows show a spinner.
     private(set) var rescanningIDs: Set<String> = []
+    /// Ids of the checked rows in the folder on screen; cleared whenever the folder changes.
+    private(set) var selection: Set<String> = []
+    /// The Trash run the sheet shows; nil when no sheet is up.
+    private(set) var trashJob: DiskUsageTrashJob?
 
     private let scanner: any DiskUsageScanning
     private let cleaner: any CleanupPerforming
@@ -129,6 +133,7 @@ final class DiskUsageModel {
         guard generation == scanGeneration else { return }
         root = node
         trail = [node]
+        selection = []
         state = .loaded
         scanTask = nil
     }
@@ -151,23 +156,76 @@ final class DiskUsageModel {
     func open(_ node: DiskUsageNode) {
         guard node.isFolder, !node.children.isEmpty else { return }
         trail.append(node)
+        selection = []
     }
 
     func goUp() {
         guard trail.count > 1 else { return }
         trail.removeLast()
+        selection = []
     }
 
     /// Jumps back to the breadcrumb at `index`.
     func goTo(index: Int) {
-        guard trail.indices.contains(index) else { return }
+        guard trail.indices.contains(index), index != trail.count - 1 else { return }
         trail = Array(trail.prefix(index + 1))
+        selection = []
+    }
+
+    // MARK: Selection
+
+    func isSelected(_ node: DiskUsageNode) -> Bool { selection.contains(node.id) }
+
+    func toggleSelection(_ node: DiskUsageNode) {
+        guard node.kind != .smallFiles else { return }
+        if selection.contains(node.id) {
+            selection.remove(node.id)
+        } else {
+            selection.insert(node.id)
+        }
+    }
+
+    /// Checks every selectable row in `nodes`, or unchecks them all when they already are.
+    func toggleAll(_ nodes: [DiskUsageNode]) {
+        let ids = Set(nodes.filter { $0.kind != .smallFiles }.map(\.id))
+        selection = ids.isSubset(of: selection) ? selection.subtracting(ids) : selection.union(ids)
+    }
+
+    func clearSelection() {
+        selection = []
+    }
+
+    /// Drops checks on rows no longer shown (search or filter changed).
+    func retainSelection(_ visibleIDs: Set<String>) {
+        let kept = selection.intersection(visibleIDs)
+        if kept != selection { selection = kept }
+    }
+
+    /// Checked rows of the folder on screen, largest first.
+    var selectedNodes: [DiskUsageNode] {
+        guard !selection.isEmpty else { return [] }
+        return (current?.children ?? []).filter { selection.contains($0.id) }
+    }
+
+    /// Checked, partly checked or unchecked, over the selectable rows in `nodes`.
+    func selectionState(of nodes: [DiskUsageNode]) -> CleanupModel.GroupSelection {
+        let ids = nodes.filter { $0.kind != .smallFiles }.map(\.id)
+        let checked = ids.filter(selection.contains).count
+        if checked == 0 { return .none }
+        return checked == ids.count ? .all : .some
     }
 
     // MARK: Actions
 
     func reveal(_ node: DiskUsageNode) {
         NSWorkspace.shared.activateFileViewerSelecting([node.url])
+    }
+
+    /// Selects every checked item in one Finder window.
+    func revealSelection() {
+        let urls = selectedNodes.map(\.url)
+        guard !urls.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
     func openInFinder(_ node: DiskUsageNode) {
@@ -208,22 +266,77 @@ final class DiskUsageModel {
         self.root = updated
         // Stay where the user was; if that folder is gone now, land on the rescanned one (or its parent).
         trail = updated.path(to: currentID) ?? updated.path(to: node.id) ?? [updated]
+        pruneSelection()
     }
 
-    /// Moves `node` to the Trash (home folder only, protected folders refused) and drops it from the tree.
-    func moveToTrash(_ node: DiskUsageNode) async {
-        guard node.kind != .smallFiles, let root else { return }
-        let item = CleanupItem(url: node.url, category: .largeOldFiles, displayName: node.name, sizeInBytes: node.sizeInBytes)
-        let result = await cleaner.clean([item])
-        if let failure = result.failed.first {
-            actionError = failure.reason
-            return
+    var isTrashing: Bool { trashJob?.phase == .running }
+
+    /// Opens the Trash sheet for `nodes` (the folded "smaller files" row is left out).
+    func prepareTrash(_ nodes: [DiskUsageNode]) {
+        let targets = nodes.filter { $0.kind != .smallFiles }
+        guard !targets.isEmpty, !isTrashing else { return }
+        trashJob = DiskUsageTrashJob(nodes: targets)
+    }
+
+    func prepareTrashForSelection() {
+        prepareTrash(selectedNodes)
+    }
+
+    /// Moves the job's items to the Trash one by one (home folder only, protected folders refused),
+    /// dropping each from the tree as it goes so sizes shrink live behind the sheet.
+    func runTrash() async {
+        guard let job = trashJob, job.phase == .review else { return }
+        trashJob = job.with(phase: .running)
+        for index in job.entries.indices {
+            if trashJob?.isStopRequested == true {
+                trashJob = trashJob?.skippingRest()
+                break
+            }
+            let node = job.entries[index].node
+            trashJob = trashJob?.setting(.moving, at: index)
+            let item = CleanupItem(url: node.url, category: .largeOldFiles, displayName: node.name, sizeInBytes: node.sizeInBytes)
+            let result = await cleaner.clean([item])
+            if let failure = result.failed.first {
+                logger.error("Moving \(node.url.path, privacy: .private) to the Trash failed: \(failure.reason, privacy: .public)")
+                trashJob = trashJob?.setting(.failed(failure.reason), at: index)
+            } else {
+                trashJob = trashJob?.setting(.done, at: index)
+                dropFromTree(node)
+            }
         }
+        trashJob = trashJob?.with(phase: .finished)
+    }
+
+    /// Before the run: closes the sheet. During it: stops after the item in flight.
+    func cancelTrash() {
+        guard let job = trashJob else { return }
+        switch job.phase {
+        case .review, .finished: trashJob = nil
+        case .running: trashJob = job.requestingStop()
+        }
+    }
+
+    func dismissTrash() {
+        guard !isTrashing else { return }
+        trashJob = nil
+    }
+
+    private func dropFromTree(_ node: DiskUsageNode) {
+        guard let root else { return }
+        let currentID = current?.id ?? root.id
         let updated = root.removing(node.id)
         self.root = updated
         // Rebuild the breadcrumb from the new tree so every level shows the smaller sizes.
-        let currentID = current?.id ?? updated.id
         trail = updated.path(to: currentID) ?? [updated]
+        selection.remove(node.id)
+        pruneSelection()
+    }
+
+    /// Keeps only checks on rows still in the folder on screen.
+    private func pruneSelection() {
+        let ids = Set((current?.children ?? []).map(\.id))
+        let kept = selection.intersection(ids)
+        if kept != selection { selection = kept }
     }
 
     func icon(for node: DiskUsageNode) -> NSImage {

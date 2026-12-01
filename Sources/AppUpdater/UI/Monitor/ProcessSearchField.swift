@@ -18,50 +18,45 @@ struct GlassSearchField: View {
     /// Already localized.
     let prompt: String
     @Binding var text: String
+    /// Demo `.search` is 200 pt; Applications, Coverage and History widen it to 220.
+    var width: CGFloat = 200
 
     @FocusState private var isFocused: Bool
     @State private var shortcut = CommandFShortcut()
 
+    /// Demo `.search`: 200 × 28, sunken, magnifier, placeholder and a ⌘F key cap.
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
+        HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(isFocused ? Theme.Palette.brandTertiary : Theme.Palette.textTertiary)
+                .font(.system(size: 12.5, weight: .regular))
+                .foregroundStyle(Theme.Palette.textTertiary)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
+                .foregroundStyle(Theme.Palette.textPrimary)
                 .focused($isFocused)
                 .onExitCommand { isFocused = false }
-            if !text.isEmpty {
+            if text.isEmpty {
+                Kbd(keys: "⌘F").opacity(isFocused ? 0 : 1).accessibilityHidden(true)
+            } else {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.Palette.textTertiary)
                 }
                 .buttonStyle(.plain)
                 .help("Clear search")
-                .transition(.opacity)
             }
-            Text(verbatim: "⌘F")
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(Theme.Palette.textTertiary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .background(Capsule().fill(Color.white.opacity(0.06)))
-                .opacity(isFocused || !text.isEmpty ? 0 : 1)
-                .accessibilityHidden(true)
         }
-        .padding(.horizontal, Theme.Spacing.m - 2)
-        .padding(.vertical, 7)
-        .frame(minWidth: 220, idealWidth: 280, maxWidth: 320)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
-                .fill(Color.white.opacity(isFocused ? 0.09 : 0.05))
-        )
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .frame(width: width, height: 28)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.Palette.sunken))
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
-                .strokeBorder(isFocused ? AnyShapeStyle(Theme.brandGradient) : AnyShapeStyle(Theme.Palette.hairline), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Theme.Palette.focusRing, lineWidth: 3)
+                .padding(-2)
+                .opacity(isFocused ? 1 : 0)
         )
-        .animation(Theme.Motion.hover, value: isFocused) // perf-guard: allow (hover/focus/selection state, not sample-driven)
-        .animation(Theme.Motion.hover, value: text.isEmpty) // perf-guard: allow (hover/focus/selection state, not sample-driven)
+        .padding(.trailing, 4)
         .onAppear { shortcut.install { isFocused = true } }
         .onDisappear { shortcut.remove() }
     }

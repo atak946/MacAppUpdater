@@ -170,6 +170,7 @@ extension UpdatesViewModel {
         installTasks = installTasks.filter { $0.key != update.id }
         downloadProgress = downloadProgress.filter { $0.key != update.id }
         downloadStarts = downloadStarts.filter { $0.key != update.id }
+        downloadedBytes = downloadedBytes.filter { $0.key != update.id }
     }
 
     private func download(_ update: AvailableUpdate) async throws -> URL {
@@ -178,13 +179,16 @@ extension UpdatesViewModel {
         let record: @Sendable (DownloadProgress) -> Void = { [weak self] report in
             Task { @MainActor in self?.recordProgress(report, for: id) }
         }
+        let fileURL: URL
         if let detailed = downloader as? any DetailedProgressDownloading {
-            return try await detailed.downloadReporting(update, reporting: record)
+            fileURL = try await detailed.downloadReporting(update, reporting: record)
+        } else if let progressing = downloader as? any ProgressReportingDownloading {
+            fileURL = try await progressing.download(update) { record(DownloadProgress(fractionCompleted: $0)) }
+        } else {
+            fileURL = try await downloader.download(update)
         }
-        if let progressing = downloader as? any ProgressReportingDownloading {
-            return try await progressing.download(update) { record(DownloadProgress(fractionCompleted: $0)) }
-        }
-        return try await downloader.download(update)
+        rememberDownloadSize(of: fileURL, for: id)
+        return fileURL
     }
 
     /// Publishes progress in whole-percent (or 1 MB, when the size is unknown) steps so long
@@ -331,7 +335,7 @@ extension UpdatesViewModel {
         services.downloadHosts?.record(update)
         logger.info("Installed \(update.app.name, privacy: .public) \(update.newVersion, privacy: .public)")
         await services.versionAliases?.recordInstall(of: update)
-        await recordHistory(UpdateHistoryEntry(update: update, outcome: .succeeded))
+        await recordHistory(historyEntry(for: update, outcome: .succeeded))
         await refreshBackup(for: update.app)
     }
 
@@ -393,7 +397,7 @@ extension UpdatesViewModel {
             : Self.failureMessage(for: error, appName: update.app.name)
         logger.error("Install of \(update.app.name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         setInstallState(.failed(message), for: update)
-        await recordHistory(UpdateHistoryEntry(update: update, outcome: .failed(message: message)))
+        await recordHistory(historyEntry(for: update, outcome: .failed(message: message)))
     }
 
     static let notarizationBlockedMessage = String(

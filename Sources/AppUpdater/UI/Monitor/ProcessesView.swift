@@ -2,113 +2,89 @@ import AppKit
 import MonitorCore
 import SwiftUI
 
-/// Task manager: process groups (apps with their helpers) with live CPU, memory, ports and quit actions.
-/// Clicking a row opens `ProcessInspector` on the right. The page search matches name, bundle id,
-/// PID and port.
+/// Processes screen (docs/ideas/ui-redesign/pages/processes.html): apps grouped with their helpers,
+/// one sorted column, hover actions on the row and an inspector that explains the selected app.
+/// The window toolbar holds the search (name, bundle id, PID or :port), "Quit selected" and ⌥⌘I.
 struct ProcessesView: View {
     let model: MonitorModel
 
     @AppStorage("processes.filter") private var filter: ProcessFilter = .apps
     @AppStorage("processes.chips") private var chipsRaw = ""
     @AppStorage("processes.sort") private var sortRaw = ProcessSortOrder.default.rawValue
-    @State private var expanded: Set<String> = []
-    @State private var pendingForceQuit: ProcessGroup?
+    @AppStorage("processes.inspector") private var showsInspector = true
     @State private var pageSearch = ""
+    @State private var dialog: ProcessDialog?
+    /// The group of the last graceful quit, so a failure can name it and offer Force Quit….
+    @State private var lastQuitTarget: ProcessGroup?
 
     private var chips: Set<ProcessChip> { ProcessChip.decode(chipsRaw) }
     private var sort: ProcessSortOrder { ProcessSortOrder(rawValue: sortRaw) }
     private var query: ProcessListQuery {
-        ProcessListQuery(
-            filter: filter, chips: chips, sort: sort,
-            search: pageSearch
-        )
+        ProcessListQuery(filter: filter, chips: chips, sort: sort, search: pageSearch)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            PageHeader(title: String(localized: "Processes"), subtitle: subtitle) { EmptyView() }
-            ProcessToolbar(
-                filter: animatedFilter,
-                search: $pageSearch,
-                chips: chips,
-                counts: model.filterCounts,
-                shownCount: model.visibleItems.count,
-                isNarrowed: query.isNarrowed,
-                onToggleChip: toggle,
-                onClear: clearFilters
-            )
-            HStack(alignment: .top, spacing: Theme.Spacing.l) {
-                listCard
-                if let selection = model.selection {
-                    inspector(selection)
-                        .transition(.opacity.combined(with: .offset(x: 16)))
-                }
+        HStack(spacing: 0) {
+            ProcessListPane(model: model, query: query, filter: $filter, actions: listActions)
+            if showsInspector {
+                inspector.transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .padding(Theme.Spacing.page)
-        .frame(maxWidth: contentWidth)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .pageBackground()
+        .animation(Theme.Motion.content, value: showsInspector) // perf-guard: allow (inspector toggle, click-only)
+        .background(Theme.Palette.canvas)
+        .overlay { dialogOverlay }
+        .background(escapeShortcut)
+        .windowToolbar {
+            ProcessToolbarItems(
+                model: model, search: $pageSearch, showsInspector: $showsInspector,
+                onQuitSelected: quitSelected
+            )
+        }
         .monitorObservation(model, demand: .ports)
         .onAppear { model.listQuery = query }
         .onChange(of: query) { _, newQuery in model.listQuery = newQuery }
         .onDisappear { model.isOrderFrozen = false }
-        .confirmationDialog(
-            String(localized: "Force quit \(pendingForceQuit?.name ?? "")?"),
-            isPresented: isConfirmingForceQuit,
-            titleVisibility: .visible,
-            presenting: pendingForceQuit
-        ) { group in
-            Button(String(localized: "Force Quit"), role: .destructive) {
-                Task { await model.terminate(group, mode: .force) }
-            }
-        } message: { _ in
-            Text("Unsaved changes will be lost.")
-        }
-        .alert(String(localized: "Couldn't quit"), isPresented: hasError) {
-            Button("OK") { model.errorMessage = nil }
-        } message: {
-            Text(model.errorMessage ?? "")
-        }
-    }
-
-    /// The page grows by the inspector width so the list keeps its columns while the panel is open.
-    private var contentWidth: CGFloat {
-        Theme.Spacing.contentWidth + (model.selection == nil ? 0 : ProcessInspector.width + Theme.Spacing.l)
     }
 
     // MARK: Inspector
 
-    private func inspector(_ selection: ProcessSelection) -> some View {
-        let group = selection.item.group
+    private var inspector: some View {
+        let group = model.selection?.item.group
         return ProcessInspector(
-            selection: selection,
-            icon: model.icon(for: group),
-            canTerminate: selection.isRunning && model.canTerminate(group),
-            onClose: { select(nil) },
-            onQuit: { Task { await model.terminate(group, mode: .graceful) } },
-            onForceQuit: { pendingForceQuit = group }
+            selection: model.selection,
+            isLoading: !model.hasProcessSample,
+            icon: group.flatMap { model.icon(for: $0) },
+            canTerminate: (model.selection?.isRunning ?? false) && group.map { model.canTerminate($0) } == true,
+            onClose: { model.select(nil) },
+            onQuit: { if let group { quit(group) } },
+            onForceQuit: { if let group { dialog = .forceQuit(group) } }
         )
     }
 
-    private func select(_ groupID: String?) {
-        withAnimation(Theme.Motion.content) { model.select(groupID) }
+    // MARK: Actions
+
+    private var listActions: ProcessListActions {
+        ProcessListActions(
+            select: { model.select($0) },
+            toggleExpanded: { id in model.setExpanded(id, !model.expandedGroupIDs.contains(id)) },
+            quit: quit,
+            forceQuit: { dialog = .forceQuit($0) },
+            quitMember: { process in Task { await model.terminate(process, mode: .graceful) } },
+            forceQuitMember: { process in Task { await model.terminate(process, mode: .force) } },
+            toggleChip: toggle,
+            clearFilters: clearFilters,
+            sort: { sortRaw = sort.toggled($0).rawValue }
+        )
     }
 
-    // MARK: Header
-
-    private var subtitle: String {
-        let count = model.processList.count
-        guard let snapshot = model.snapshot else { return String(localized: "\(count) processes") }
-        let used = MonitorFormat.bytes(snapshot.memory.usedBytes)
-        let total = MonitorFormat.bytes(snapshot.memory.totalBytes)
-        return String(localized: "\(count) processes · CPU \(MonitorFormat.percent(snapshot.cpuUsage)) · \(used) of \(total)")
+    private func quit(_ group: ProcessGroup) {
+        lastQuitTarget = group
+        Task { await model.terminate(group, mode: .graceful) }
     }
 
-    // MARK: Filters
-
-    private var animatedFilter: Binding<ProcessFilter> {
-        Binding(get: { filter }, set: { newValue in withAnimation(Theme.Motion.content) { filter = newValue } })
+    private func quitSelected() {
+        guard let selection = model.selection, selection.isRunning else { return }
+        quit(selection.item.group)
     }
 
     private func toggle(_ chip: ProcessChip) {
@@ -122,138 +98,62 @@ struct ProcessesView: View {
         chipsRaw = ""
     }
 
-    private func sort(by key: ProcessSortKey) {
-        sortRaw = sort.toggled(key).rawValue
-    }
+    // MARK: Dialogs
 
-    // MARK: List
-
-    private var listCard: some View {
-        let items = model.visibleItems
-        return VStack(spacing: 0) {
-            ProcessColumnHeader(sort: sort, onSort: sort(by:))
-            GlassDivider()
-            if items.isEmpty {
-                if model.hasProcessSample {
-                    emptyResults
-                } else {
-                    EmptyStateView(symbol: nil, title: String(localized: "Reading processes…"))
-                }
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        // Exactly one view per item: a variable number of views per element
-                        // makes SwiftUI evaluate every row on each sample instead of only visible ones.
-                        let firstID = items.first?.id
-                        ForEach(items) { item in
-                            VStack(spacing: 0) {
-                                if item.id != firstID {
-                                    GlassDivider(leadingInset: ProcessListMetrics.dividerInset)
-                                        .padding(.trailing, Theme.Spacing.m)
-                                }
-                                groupRows(item)
-                            }
-                        }
-                    }
-                    .padding(.vertical, Theme.Spacing.xs)
-                }
-                .scrollIndicators(.automatic)
-                // Freeze the row order under the pointer so rows don't move while aiming at them.
-                .onHover { model.isOrderFrozen = $0 }
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .surface(.raised)
+    /// The confirmation in progress, else the last quit failure from the model.
+    private var activeDialog: ProcessDialog? {
+        if let dialog { return dialog }
+        guard let message = model.errorMessage else { return nil }
+        return .quitFailed(group: lastQuitTarget, message: message)
     }
 
     @ViewBuilder
-    private var emptyResults: some View {
-        if query.isNarrowed {
-            EmptyStateView(
-                symbol: "line.3.horizontal.decrease.circle",
-                title: String(localized: "No processes match"),
-                message: String(localized: "Filters hide every process. Clear them or try another search term."),
-                actionTitle: String(localized: "Clear filters"),
-                action: clearFilters
-            )
-        } else {
-            EmptyStateView(
-                symbol: "magnifyingglass",
-                title: String(localized: "No processes match"),
-                message: String(localized: "Try another search term.")
+    private var dialogOverlay: some View {
+        if let active = activeDialog {
+            let group = Self.group(of: active)
+            ProcessDialogOverlay(
+                dialog: active,
+                icon: group.flatMap { model.icon(for: $0) },
+                canForceQuit: group.map { model.canTerminate($0) } == true,
+                onDismiss: dismissDialog,
+                onForceQuit: { target in
+                    dismissDialog()
+                    Task { await model.terminate(target, mode: .force) }
+                },
+                onAskForceQuit: { target in
+                    dismissDialog()
+                    dialog = .forceQuit(target)
+                }
             )
         }
     }
 
+    private static func group(of dialog: ProcessDialog) -> ProcessGroup? {
+        switch dialog {
+        case .forceQuit(let group): group
+        case .quitFailed(let group, _): group
+        }
+    }
+
+    private func dismissDialog() {
+        dialog = nil
+        model.errorMessage = nil
+        lastQuitTarget = nil
+    }
+
+    // MARK: Keyboard
+
+    /// Esc closes the dialog, else the selection. Only installed while there is something to close,
+    /// so it never shadows Esc in the search field or on other screens.
     @ViewBuilder
-    private func groupRows(_ item: ProcessListItem) -> some View {
-        let group = item.group
-        let isExpanded = expanded.contains(group.id)
-        ProcessGroupRow(
-            item: item,
-            icon: model.icon(for: group),
-            isExpanded: isExpanded,
-            isSelected: model.selection?.groupID == group.id,
-            canTerminate: model.canTerminate(group),
-            onToggle: { toggle(group) },
-            onSelect: { select(model.selection?.groupID == group.id ? nil : group.id) },
-            onQuit: { Task { await model.terminate(group, mode: .graceful) } },
-            onForceQuit: { pendingForceQuit = group }
-        )
-        .contextMenu { menu(for: group) }
-        if isExpanded, item.members.count > 1 {
-            ForEach(item.members) { process in
-                ProcessMemberRow(process: process, network: item.memberNetwork[process.pid])
-                    .contextMenu { memberMenu(for: process) }
+    private var escapeShortcut: some View {
+        if activeDialog != nil || model.selection != nil {
+            Button("Close details") {
+                if activeDialog != nil { dismissDialog() } else { model.select(nil) }
             }
-            .transition(.opacity)
+            .keyboardShortcut(.cancelAction)
+            .hidden()
+            .accessibilityHidden(true)
         }
-    }
-
-    private func toggle(_ group: ProcessGroup) {
-        withAnimation(Theme.Motion.content) {
-            if expanded.contains(group.id) { expanded.remove(group.id) } else { expanded.insert(group.id) }
-        }
-    }
-
-    // MARK: Menus
-
-    @ViewBuilder
-    private func menu(for group: ProcessGroup) -> some View {
-        if model.canTerminate(group) {
-            Button("Quit", systemImage: "xmark.circle") { Task { await model.terminate(group, mode: .graceful) } }
-            Button("Force Quit…", systemImage: "bolt.circle") { pendingForceQuit = group }
-            Divider()
-        }
-        Button("Show Details", systemImage: "sidebar.right") { select(group.id) }
-        if let url = ProcessActions.revealURL(for: group) {
-            Button("Show in Finder", systemImage: "folder") { ProcessActions.reveal(url) }
-        }
-        if let main = group.processes.first {
-            Button("Copy PID", systemImage: "doc.on.doc") { ProcessActions.copy(String(main.pid)) }
-        }
-        if let bundleID = group.bundleIdentifier {
-            Button("Copy Bundle Identifier", systemImage: "doc.on.doc") { ProcessActions.copy(bundleID) }
-        }
-    }
-
-    @ViewBuilder
-    private func memberMenu(for process: ProcessSnapshot) -> some View {
-        if model.canTerminate(process) {
-            Button("Quit", systemImage: "xmark.circle") { Task { await model.terminate(process, mode: .graceful) } }
-            Button("Force Quit", systemImage: "bolt.circle") { Task { await model.terminate(process, mode: .force) } }
-            Divider()
-        }
-        Button("Copy PID", systemImage: "doc.on.doc") { ProcessActions.copy(String(process.pid)) }
-    }
-
-    // MARK: Bindings
-
-    private var isConfirmingForceQuit: Binding<Bool> {
-        Binding(get: { pendingForceQuit != nil }, set: { if !$0 { pendingForceQuit = nil } })
-    }
-
-    private var hasError: Binding<Bool> {
-        Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
     }
 }

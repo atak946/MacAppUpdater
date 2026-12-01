@@ -1,3 +1,4 @@
+import AppKit
 import AppUpdaterCore
 import SwiftUI
 
@@ -10,92 +11,224 @@ struct CoverageActions {
     var selectApp: (InstalledApp) -> Void
 }
 
-/// Dark glass page showing which apps the update sources cover and which they miss.
-/// Stateless: the caller supplies the report (from `CoverageReport(results:)`) and the actions.
+/// Coverage page (docs/ideas/ui-redesign/pages/coverage.html): which update source keeps each app
+/// current, what is missed and why, with an inspector for the selected app. Its "Excluded" tab
+/// lists the rules that keep updates out of the way.
 struct CoverageView: View {
-    let report: CoverageReport?
-    let isLoading: Bool
+    let viewModel: UpdatesViewModel
     let actions: CoverageActions
-    let onRefresh: () -> Void
-    /// Narrows the untracked and failed lists by app name or bundle id.
-    @State private var searchText = ""
 
-    var body: some View {
-        Group {
-            if let report, report.totalApps > 0 {
-                content(report)
-            } else if isLoading {
-                EmptyStateView(
-                    symbol: nil,
-                    title: String(localized: "Checking sources…"),
-                    message: String(localized: "Matching every app against Sparkle, Homebrew, GitHub and the App Store.")
-                )
-            } else {
-                EmptyStateView(
-                    symbol: "scope",
-                    title: String(localized: "No coverage data"),
-                    message: String(localized: "Check for updates to see which apps have a known update source."),
-                    actionTitle: String(localized: "Check Now"),
-                    action: onRefresh
-                )
-            }
-        }
-        .pageBackground()
+    @State private var page: CoveragePageState
+    @FocusState private var isListFocused: Bool
+    @Environment(\.coverageDemoData) private var demoData
+
+    private static let inspectorWidth: CGFloat = 276
+    static let filterAnchor = "coverage.filter"
+
+    init(viewModel: UpdatesViewModel, actions: CoverageActions, initialTab: CoverageTab = .coverage) {
+        self.viewModel = viewModel
+        self.actions = actions
+        _page = State(initialValue: CoveragePageState(tab: initialTab))
     }
 
-    private func content(_ report: CoverageReport) -> some View {
-        let query = SearchQuery(searchText)
-        let untracked = query.filter(report.untracked) { [$0.name, $0.bundleIdentifier] }
-        let failed = query.filter(report.failed) { [$0.app.name, $0.app.bundleIdentifier] }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: InsightsStyle.sectionSpacing) {
-                PageHeader(
-                    title: String(localized: "Update coverage"),
-                    subtitle: String(localized: "Which of your apps we can keep current — and which we can't, yet.")
-                ) {
-                    refreshButton
+    private var data: CoverageData { demoData ?? .live(viewModel) }
+
+    var body: some View {
+        let data = self.data
+        let sections = data.report.map { CoverageSections(report: $0, filter: page.filter, query: SearchQuery(page.search)) }
+        let selection = resolvedSelection(sections)
+        HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    content(data: data, sections: sections, selection: selection, proxy: proxy)
+                        .padding(.bottom, 40)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                CoverageHeadline(report: report)
-                PageToolbar(
-                    prompt: String(localized: "Search apps in coverage"),
-                    search: $searchText,
-                    shownCount: untracked.count + failed.count
-                )
-                InsightsCard(
-                    eyebrow: String(localized: "Blind spots"),
-                    title: String(localized: "No update source"),
-                    trailing: "\(untracked.count)",
-                    contentPadding: Theme.Spacing.s
-                ) {
-                    CoverageUntrackedList(
-                        apps: untracked, ignoredCount: report.ignoredCount, actions: actions, isFiltered: !query.isEmpty
-                    )
+                .overlay(alignment: .bottom) { toastOverlay }
+                .focusable()
+                .focused($isListFocused)
+                .focusEffectDisabled()
+                .onKeyPress(.downArrow) { move(by: 1, sections: sections, from: selection, proxy: proxy) }
+                .onKeyPress(.upArrow) { move(by: -1, sections: sections, from: selection, proxy: proxy) }
+                .onKeyPress(keys: [.return, .delete, "g"], phases: .down) { press in
+                    handleKey(press, selection: selection, report: data.report)
                 }
-                if !failed.isEmpty {
-                    InsightsCard(
-                        eyebrow: String(localized: "Errors"),
-                        title: String(localized: "Checks that failed"),
-                        trailing: "\(failed.count)"
-                    ) {
-                        CoverageFailedList(checks: failed, onSelectApp: actions.selectApp)
-                    }
-                }
+                .onCopyCommand { copyItems(selection: selection, report: data.report) }
             }
-            .padding(InsightsStyle.pagePadding)
-            .frame(maxWidth: Theme.Spacing.contentWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            if page.tab == .coverage, page.showsInspector, let report = data.report, let selection {
+                CoverageInspector(report: report, data: data, selection: selection, actions: inspectorActions)
+                    .frame(width: Self.inspectorWidth)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .background(Theme.Palette.canvas)
+        .windowToolbar { CoverageToolbar(page: page, viewModel: viewModel, onRefresh: { refresh() }) }
+    }
+
+    // MARK: Content
+
+    @ViewBuilder
+    private func content(
+        data: CoverageData, sections: CoverageSections?, selection: CoverageSelection?, proxy: ScrollViewProxy
+    ) -> some View {
+        switch page.tab {
+        case .excluded:
+            CoverageExcludedTab(rules: data.rules, search: page.search, icon: data.iconLookup) { rule in
+                remove(rule)
+            }
+        case .coverage:
+            if let report = data.report, report.totalApps > 0, let sections {
+                CoverageReportContent(
+                    report: report, sections: sections, data: data, page: page, selection: selection,
+                    actions: pageActions, onSelect: { select($0) }, onRefresh: { refresh() }, proxy: proxy
+                )
+            } else if data.isLoading {
+                CoverageLoadingContent(appCount: data.appCount, progress: data.progress)
+            } else {
+                CoverageNoDataContent(onRefresh: { refresh() })
+            }
+        }
+    }
+
+    // MARK: Selection
+
+    /// The stored selection while it is still listed, otherwise the first app that needs attention.
+    private func resolvedSelection(_ sections: CoverageSections?) -> CoverageSelection? {
+        guard let sections else { return nil }
+        let order = selectables(sections)
+        if let selection = page.selection, order.contains(selection) { return selection }
+        if let app = sections.untracked.first { return .untracked(app.bundleIdentifier) }
+        return sections.failed.first.map { .failed($0.id) }
+    }
+
+    private func selectables(_ sections: CoverageSections) -> [CoverageSelection] {
+        sections.untracked.map { .untracked($0.bundleIdentifier) }
+            + sections.failed.map { .failed($0.id) }
+            + sections.trackedBySize.flatMap { source in
+                CoverageTrackedSection.shownApps(source, expanded: page.expandedSources)
+                    .map { CoverageSelection.tracked(source.source, $0.bundleIdentifier) }
+            }
+    }
+
+    private func select(_ item: CoverageSelection) {
+        page.selection = item
+        isListFocused = true
+    }
+
+    private func move(
+        by step: Int, sections: CoverageSections?, from current: CoverageSelection?, proxy: ScrollViewProxy
+    ) -> KeyPress.Result {
+        guard page.tab == .coverage, let sections else { return .ignored }
+        let order = selectables(sections)
+        guard !order.isEmpty else { return .ignored }
+        let index = current.flatMap(order.firstIndex(of:)) ?? -1
+        let next = order[min(max(index + step, 0), order.count - 1)]
+        page.selection = next
+        withAnimation(Theme.Motion.hover) { proxy.scrollTo(next, anchor: .center) }
+        return .handled
+    }
+
+    // MARK: Keyboard
+
+    /// ⌘G maps, ⌘⌫ ignores and ↩ shows the app, only while the list has focus (never in a text field).
+    private func handleKey(_ press: KeyPress, selection: CoverageSelection?, report: CoverageReport?) -> KeyPress.Result {
+        guard page.tab == .coverage, let selection, let app = app(for: selection, in: report) else { return .ignored }
+        switch press.key {
+        case "g" where press.modifiers == .command:
+            actions.mapGitHubRepo(app)
+        case .delete where press.modifiers == .command:
+            guard case .tracked = selection else {
+                pageActions.ignore(app)
+                return .handled
+            }
+            return .ignored
+        case .return where press.modifiers.isEmpty:
+            actions.selectApp(app)
+        default:
+            return .ignored
+        }
+        return .handled
+    }
+
+    private func copyItems(selection: CoverageSelection?, report: CoverageReport?) -> [NSItemProvider] {
+        guard case .failed(let id)? = selection, let check = report?.failed.first(where: { $0.id == id }) else { return [] }
+        return [NSItemProvider(object: CoverageFailedInspector.errorText(check) as NSString)]
+    }
+
+    private func app(for selection: CoverageSelection, in report: CoverageReport?) -> InstalledApp? {
+        guard let report else { return nil }
+        switch selection {
+        case .untracked(let id): return report.untracked.first { $0.bundleIdentifier == id }
+        case .failed(let id): return report.failed.first { $0.id == id }?.app
+        case .tracked(let kind, let id):
+            return report.bySource.first { $0.source == kind }?.apps.first { $0.bundleIdentifier == id }
+        }
+    }
+
+    // MARK: Actions
+
+    private var inspectorActions: CoverageInspectorActions {
+        CoverageInspectorActions(
+            coverage: pageActions,
+            recheck: { refresh() },
+            install: { update in Task { await viewModel.install(update) } }
+        )
+    }
+
+    private func refresh() {
+        Task { await viewModel.refresh() }
+    }
+
+    private func remove(_ rule: ExcludedRule) {
+        guard !rule.isManaged else { return }
+        let previous = viewModel.exclusions
+        let name = rule.name ?? rule.bundleID
+        withAnimation(Theme.Motion.content) {
+            switch rule.kind {
+            case .ceiling: viewModel.removeCeiling(rule.bundleID)
+            case .ignored, .skipped: viewModel.include(rule.bundleID)
+            }
+        }
+        let message = rule.kind == .ceiling
+            ? String(localized: "\(name) can update to new major versions again")
+            : String(localized: "\(name) updates will be offered again")
+        showToast(message, undo: previous)
+    }
+
+    /// The caller's actions, with an undo toast after Ignore (demo `toast(…, onUndo)`).
+    private var pageActions: CoverageActions {
+        var wrapped = actions
+        wrapped.ignore = { app in
+            let previous = viewModel.exclusions
+            withAnimation(Theme.Motion.content) { actions.ignore(app) }
+            showToast(String(localized: "\(app.name) is ignored · moved to Excluded"), undo: previous)
+        }
+        return wrapped
+    }
+
+    private func showToast(_ message: String, undo previous: ExclusionRules?) {
+        let changed = previous.map { $0 != viewModel.exclusions } ?? false
+        withAnimation(Theme.Motion.hover) {
+            page.toast = CoverageToastMessage(message: message, previousRules: changed ? previous : nil)
         }
     }
 
     @ViewBuilder
-    private var refreshButton: some View {
-        if isLoading {
-            ProgressView().controlSize(.small).tint(.white)
-        } else {
-            Button(action: onRefresh) {
-                Label("Refresh", systemImage: "arrow.clockwise")
+    private var toastOverlay: some View {
+        if let toast = page.toast {
+            CoverageToast(toast: toast) { rules in
+                withAnimation(Theme.Motion.content) { viewModel.restoreExclusions(rules) }
+                dismissToast(toast)
+            } onDismiss: {
+                dismissToast(toast)
             }
-            .buttonStyle(.secondary)
+            .id(toast.id)
+            .transition(.opacity.combined(with: .offset(y: 8)))
         }
+    }
+
+    private func dismissToast(_ toast: CoverageToastMessage) {
+        guard page.toast?.id == toast.id else { return }
+        withAnimation(Theme.Motion.hover) { page.toast = nil }
     }
 }

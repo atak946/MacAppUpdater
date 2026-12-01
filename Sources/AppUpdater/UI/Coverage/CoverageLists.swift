@@ -1,174 +1,152 @@
+import AppKit
 import AppUpdaterCore
 import SwiftUI
 
-/// Apps no source recognised, each with mapping / search / report / ignore actions.
-struct CoverageUntrackedList: View {
+/// "No update source": why, one row per app with its fixes, and how many ignored apps are hidden.
+struct CoverageUntrackedSection: View {
     let apps: [InstalledApp]
     let ignoredCount: Int
+    let data: CoverageData
+    let selection: CoverageSelection?
     let actions: CoverageActions
-    /// True while a search narrows the list, so an empty list means "no match", not "all clear".
-    var isFiltered = false
+    let onSelect: (CoverageSelection) -> Void
+    let onShowExcluded: () -> Void
+
+    /// The hovered row also hides the separator of the row below it.
+    @State private var hoveredID: String?
+
+    private func isHighlighted(_ id: String) -> Bool {
+        id == hoveredID || selection == .untracked(id)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            if apps.isEmpty, isFiltered {
-                Text("No apps match")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .padding(Theme.Spacing.s)
-            } else if apps.isEmpty {
-                InsightsAllClear(message: String(localized: "Every app has an update source."))
-                    .padding(.horizontal, Theme.Spacing.s)
-            } else {
-                ForEach(Array(apps.enumerated()), id: \.element.id) { index, app in
-                    if index > 0 {
-                        GlassDivider(leadingInset: 50)
+        CoverageSection(head: CoverageSectionHead(
+            title: String(localized: "No update source"), count: apps.count,
+            hint: String(localized: "Never checked for updates")
+        )) {
+            CoverageStateNote(
+                symbol: "questionmark",
+                tint: Theme.Palette.warning,
+                meaning: String(localized: "No update source recognised these apps, so they are never checked."),
+                remedy: String(localized: "Map an app to the GitHub repository it’s released from, look it up on Homebrew, or ignore it if you update it yourself.")
+            )
+            ForEach(Array(apps.enumerated()), id: \.element.id) { index, app in
+                UntrackedAppRow(
+                    app: app,
+                    icon: data.icon(for: app),
+                    isSelected: selection == .untracked(app.bundleIdentifier),
+                    showsSeparator: index > 0 && !isHighlighted(apps[index - 1].bundleIdentifier),
+                    actions: actions,
+                    onHoverChange: { hovering in
+                        if hovering { hoveredID = app.bundleIdentifier } else if hoveredID == app.bundleIdentifier { hoveredID = nil }
                     }
-                    UntrackedAppRow(app: app, actions: actions)
-                }
+                ) { onSelect(.untracked(app.bundleIdentifier)) }
+                .id(CoverageSelection.untracked(app.bundleIdentifier))
             }
             if ignoredCount > 0 {
-                Text(ignoredCount == 1
-                     ? String(localized: "1 ignored app hidden")
-                     : String(localized: "\(ignoredCount) ignored apps hidden"))
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textTertiary)
-                    .padding(.horizontal, Theme.Spacing.s)
-                    .padding(.top, Theme.Spacing.xs)
+                footer
             }
         }
     }
-}
 
-private struct UntrackedAppRow: View {
-    let app: InstalledApp
-    let actions: CoverageActions
-
-    @State private var isHovered = false
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            Button { actions.selectApp(app) } label: {
-                HStack(spacing: Theme.Spacing.m) {
-                    Image(nsImage: InsightsStyle.icon(for: app))
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 30, height: 30)
-                        .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.Palette.textPrimary)
-                            .lineLimit(1)
-                        Text("\(app.bundleIdentifier) · \(app.shortVersion)")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Theme.Palette.textTertiary)
-                            .lineLimit(1)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Spacer(minLength: 8)
-            rowActions
-        }
-        .padding(.vertical, Theme.Spacing.s)
-        .padding(.horizontal, Theme.Spacing.s)
-        .hoverHighlight(isHovered)
-        .onHover { isHovered = $0 }
-    }
-
-    private var rowActions: some View {
-        HStack(spacing: 6) {
-            Button("Map GitHub Repo…") { actions.mapGitHubRepo(app) }
-                .buttonStyle(.secondary)
-            Button("Search Homebrew") { actions.searchHomebrew(app) }
-                .buttonStyle(.secondary)
-            Menu {
-                Button("Report Missing App", systemImage: "exclamationmark.bubble") { actions.reportMissing(app) }
-                Divider()
-                Button("Ignore", systemImage: "eye.slash") { actions.ignore(app) }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .foregroundStyle(Theme.Palette.textSecondary)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("More actions")
-        }
-        .controlSize(.small)
-    }
-}
-
-/// Sources that threw while checking, with the raw error text.
-struct CoverageFailedList: View {
-    let checks: [FailedCoverageCheck]
-    let onSelectApp: (InstalledApp) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(checks.enumerated()), id: \.element.id) { index, check in
-                if index > 0 {
-                    GlassDivider(leadingInset: 50)
-                }
-                Button { onSelectApp(check.app) } label: { FailedCheckCard(check: check) }
-                    .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-private struct FailedCheckCard: View {
-    let check: FailedCoverageCheck
-
-    @State private var isHovered = false
-
-    private var tint: Color { check.fallbackSource == nil ? Theme.Palette.danger : Theme.Palette.warning }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.m) {
-            Image(nsImage: InsightsStyle.icon(for: check.app))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 30, height: 30)
-                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 7, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .frame(width: 14, height: 14)
-                        .background(Circle().fill(Theme.gradient(for: tint)))
-                        .overlay(Circle().strokeBorder(Theme.Palette.canvas, lineWidth: 1.5))
-                        .glow(tint, radius: 4, opacity: 0.6)
-                        .offset(x: 4, y: 4)
-                }
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                HStack(spacing: Theme.Spacing.s) {
-                    Text(check.app.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                    if let fallback = check.fallbackSource {
-                        StatusPill(
-                            title: String(localized: "still tracked via \(fallback.coverageLabel)"),
-                            symbol: "arrow.triangle.branch",
-                            tint: Theme.Palette.warning
-                        )
-                    }
-                }
-                ForEach(check.errors, id: \.self) { error in
-                    Text(error)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .textSelection(.enabled)
-                }
-            }
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "eye.slash").font(.system(size: 11))
+            Text(ignoredCount == 1
+                 ? String(localized: "1 ignored app is hidden.")
+                 : String(localized: "\(ignoredCount) ignored apps are hidden."))
+            CoverageChevronLink(title: String(localized: "Include them again from Excluded"), action: onShowExcluded)
             Spacer(minLength: 0)
         }
-        .padding(Theme.Spacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .hoverHighlight(isHovered)
+        .font(.system(size: 11.5))
+        .foregroundStyle(Theme.Palette.textTertiary)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5) }
+    }
+}
+
+/// `.lrow.urow`: icon · name over bundle id · hover fixes · version · "Map to GitHub…".
+private struct UntrackedAppRow: View {
+    let app: InstalledApp
+    let icon: NSImage
+    let isSelected: Bool
+    let showsSeparator: Bool
+    let actions: CoverageActions
+    let onHoverChange: (Bool) -> Void
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CoverageAppIcon(image: icon)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(app.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.Palette.textPrimary)
+                Text(app.bundleIdentifier)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Theme.Palette.textTertiary)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            hoverActions
+            Text(app.shortVersion)
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .lineLimit(1)
+                .frame(width: 76, alignment: .trailing)
+            Button("Map to GitHub…") { actions.mapGitHubRepo(app) }
+                .buttonStyle(.secondary)
+                .controlSize(.small)
+                .help(String(localized: "Check this app against the releases of a GitHub repository"))
+                .frame(width: 124, alignment: .trailing)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 14)
+        .frame(minHeight: 56)
+        .background(isSelected ? Theme.Palette.selectionFill : isHovered ? Theme.Palette.hoverFill : .clear)
+        .overlay(alignment: .top) {
+            if showsSeparator, !isSelected, !isHovered {
+                Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5).padding(.leading, 60)
+            }
+        }
         .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
+        .onTapGesture(perform: onSelect)
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverChange(hovering)
+        }
         .animation(Theme.Motion.hover, value: isHovered)
+        .contextMenu { menuItems }
+    }
+
+    /// Less frequent fixes, shown while the row is hovered or selected (also in the context menu).
+    private var hoverActions: some View {
+        let isVisible = isHovered || isSelected
+        return HStack(spacing: 2) {
+            CoverageIconAction(title: String(localized: "Search Homebrew"), symbol: "magnifyingglass") {
+                actions.searchHomebrew(app)
+            }
+            CoverageIconAction(title: String(localized: "Report Missing App"), symbol: "exclamationmark.bubble") {
+                actions.reportMissing(app)
+            }
+            CoverageIconAction(title: String(localized: "Ignore"), symbol: "eye.slash") {
+                actions.ignore(app)
+            }
+        }
+        .opacity(isVisible ? 1 : 0)
+        .allowsHitTesting(isVisible)
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("Map to GitHub…", systemImage: "chevron.left.forwardslash.chevron.right") { actions.mapGitHubRepo(app) }
+        Button("Search Homebrew", systemImage: "magnifyingglass") { actions.searchHomebrew(app) }
+        Button("Report Missing App", systemImage: "exclamationmark.bubble") { actions.reportMissing(app) }
+        Divider()
+        Button("Ignore", systemImage: "eye.slash") { actions.ignore(app) }
+        Button("Show Details", systemImage: "info.circle") { actions.selectApp(app) }
     }
 }

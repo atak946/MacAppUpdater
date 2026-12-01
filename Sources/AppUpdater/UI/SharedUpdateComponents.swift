@@ -107,13 +107,11 @@ struct SourceBadge: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 9, weight: .semibold))
-            .textCase(.uppercase)
-            .kerning(0.4)
-            .foregroundStyle(tint)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(Theme.Palette.textSecondary)
             .padding(.horizontal, 5)
-            .padding(.vertical, 1.5)
-            .background(Capsule().fill(tint.opacity(0.15)))
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.Palette.sunken))
             .fixedSize()
     }
 
@@ -121,16 +119,6 @@ struct SourceBadge: View {
         source.displayName
     }
 
-    private var tint: Color {
-        switch source {
-        case .sparkle: .orange
-        case .homebrew: .brown
-        case .github: .purple
-        case .appStore: .blue
-        case .electron: .teal
-        case .vendor: .indigo
-        }
-    }
 }
 
 /// "Stay on 5.x" / "Stay on 5.2.x" (D3): updates beyond the prefix are hidden and never auto-installed.

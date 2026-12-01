@@ -17,6 +17,11 @@ enum MonitorFormat {
             : String(format: "%.1f%%", percent)
     }
 
+    /// Processes page CPU: always one decimal, "0.0%", "8.8%", "142.0%" (demo `cpuTxt`).
+    static func cpuDecimal(_ percent: Double) -> String {
+        String(format: "%.1f%%", max(0, percent))
+    }
+
     static func bytes(_ value: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .memory)
     }

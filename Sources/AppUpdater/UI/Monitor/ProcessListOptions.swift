@@ -54,7 +54,7 @@ enum ProcessChip: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .highCPU: String(localized: "CPU > \(MonitorFormat.cpu(Self.cpuThreshold))")
+        case .highCPU: String(localized: "CPU > \(MonitorFormat.percent(Self.cpuThreshold / 100))")
         case .highMemory: String(localized: "Memory > \(MonitorFormat.bytes(Self.memoryThreshold))")
         case .hasPorts: String(localized: "Open ports")
         case .mine: String(localized: "Mine only")
@@ -65,8 +65,8 @@ enum ProcessChip: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .highCPU: "cpu"
         case .highMemory: "memorychip"
-        case .hasPorts: "network"
-        case .mine: "person.fill"
+        case .hasPorts: "arrow.up.arrow.down"
+        case .mine: "person"
         }
     }
 

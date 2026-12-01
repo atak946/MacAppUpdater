@@ -81,12 +81,15 @@ extension UpdatesViewModel {
         return AutoInstallPlanner.hint(for: verdict, now: Date())
     }
 
-    /// "Released Oct 3, 2026" or "First seen Oct 5, 2026".
+    /// "Released Oct 3" or "First seen Oct 5"; the year only when it isn't this year.
     func releaseDateLabel(for update: AvailableUpdate) -> String? {
         guard let release = releaseDates[update.id] ?? ReleaseDate.resolve(for: update, firstSeen: nil) else {
             return nil
         }
-        let day = release.date.formatted(date: .abbreviated, time: .omitted)
+        let sameYear = Calendar.current.isDate(release.date, equalTo: Date(), toGranularity: .year)
+        let day = sameYear
+            ? release.date.formatted(.dateTime.month(.abbreviated).day())
+            : release.date.formatted(date: .abbreviated, time: .omitted)
         return release.kind == .published ? String(localized: "Released \(day)") : String(localized: "First seen \(day)")
     }
 

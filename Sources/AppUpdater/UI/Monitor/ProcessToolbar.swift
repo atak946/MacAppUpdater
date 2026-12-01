@@ -1,52 +1,29 @@
 import SwiftUI
 
-/// Toolbar under the Processes header: category capsule, search field, narrowing chips,
-/// result count and "Clear filters".
-struct ProcessToolbar: View {
+/// `.fbar`: category capsule and the narrowing chips; the chips wrap under the capsule when the
+/// list is too narrow for one line (`flex-wrap`, gap 10).
+struct ProcessFilterBar: View {
     @Binding var filter: ProcessFilter
-    @Binding var search: String
     let chips: Set<ProcessChip>
     let counts: [ProcessFilter: Int]
-    let shownCount: Int
-    let isNarrowed: Bool
     let onToggleChip: (ProcessChip) -> Void
-    let onClear: () -> Void
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: Theme.Spacing.m) {
+            HStack(spacing: 10) {
                 capsule
                 chipRow
-                Spacer(minLength: Theme.Spacing.s)
-                searchField
-                summary
+                Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                HStack(spacing: Theme.Spacing.m) {
-                    capsule
-                    Spacer(minLength: Theme.Spacing.s)
-                    searchField
-                }
-                chipsAndSummary
-            }
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                searchField
+            VStack(alignment: .leading, spacing: 10) {
                 capsule
-                chipsAndSummary
+                chipRow
             }
         }
-    }
-
-    private var searchField: some View {
-        ProcessSearchField(text: $search)
-    }
-
-    private var chipsAndSummary: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            chipRow
-            Spacer(minLength: Theme.Spacing.s)
-            summary
-        }
+        .padding(.leading, 20)
+        .padding(.trailing, 16)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var capsule: some View {
@@ -54,32 +31,46 @@ struct ProcessToolbar: View {
     }
 
     private var chipRow: some View {
-        HStack(spacing: Theme.Spacing.xs + 2) {
+        HStack(spacing: 6) {
             ForEach(ProcessChip.allCases) { chip in
                 FilterChip(chip: chip, isOn: chips.contains(chip)) { onToggleChip(chip) }
             }
         }
         .fixedSize()
     }
+}
 
-    private var summary: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Text("\(shownCount) shown")
-                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                .foregroundStyle(Theme.Palette.textTertiary)
-            if isNarrowed {
-                Button("Clear filters", systemImage: "xmark.circle.fill", action: onClear)
-                    .buttonStyle(.secondary)
-                    .controlSize(.small)
-                    .transition(.opacity)
-            }
+/// Window toolbar of the Processes page (demo `.toolbar`): search, "Quit selected" and the inspector
+/// toggle. Reads the model live, since the toolbar slot keeps the view it was given.
+struct ProcessToolbarItems: View {
+    let model: MonitorModel
+    @Binding var search: String
+    @Binding var showsInspector: Bool
+    let onQuitSelected: () -> Void
+
+    var body: some View {
+        GlassSearchField(prompt: String(localized: "Name, PID or :port"), text: $search)
+        Button(action: onQuitSelected) { Image(systemName: "xmark.circle") }
+            .buttonStyle(IconButtonStyle())
+            .disabled(!canQuitSelected)
+            .help(String(localized: "Quit selected"))
+        Button { showsInspector.toggle() } label: {
+            Image(systemName: "sidebar.right")
+                .foregroundStyle(showsInspector ? Theme.Palette.brand : Theme.Palette.textSecondary)
         }
-        .fixedSize()
-        .animation(Theme.Motion.hover, value: isNarrowed) // perf-guard: allow (hover/focus/selection state, not sample-driven)
+        .buttonStyle(IconButtonStyle())
+        .keyboardShortcut("i", modifiers: [.option, .command])
+        .help(showsInspector ? String(localized: "Hide inspector (⌥⌘I)") : String(localized: "Show inspector (⌥⌘I)"))
+        .padding(.leading, 4)
+    }
+
+    private var canQuitSelected: Bool {
+        guard let selection = model.selection, selection.isRunning else { return false }
+        return model.canTerminate(selection.item.group)
     }
 }
 
-/// Toggleable glass capsule; lit with the cyan accent while on.
+/// `.chip`: 24 pt toggle with a hairline outline; on, an accent-soft fill, accent ring and a check.
 private struct FilterChip: View {
     let chip: ProcessChip
     let isOn: Bool
@@ -91,31 +82,29 @@ private struct FilterChip: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: isOn ? "checkmark" : chip.symbol)
-                    .font(.system(size: 9.5, weight: .bold))
-                    .frame(width: 11)
+                    .font(.system(size: 10, weight: isOn ? .bold : .medium))
+                    .foregroundStyle(isOn ? Theme.Palette.brand : Theme.Palette.textTertiary)
+                    .frame(width: 12, height: 12)
                 Text(chip.title)
             }
-            .font(.system(size: 11.5, weight: .semibold))
-            .foregroundStyle(isOn ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(fill))
-            .overlay(Capsule().strokeBorder(stroke, lineWidth: isOn ? 1 : 0.75))
-            .contentShape(Capsule())
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(isOn || isHovered ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
+            .padding(.leading, 8)
+            .padding(.trailing, 9)
+            .frame(height: 24)
+            .background(shape.fill(fill))
+            .overlay(shape.strokeBorder(isOn ? Theme.Palette.focusRing : Theme.Palette.hairlineStrong, lineWidth: 0.5))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .animation(Theme.Motion.hover, value: isHovered) // perf-guard: allow (hover/focus/selection state, not sample-driven)
-        .animation(Theme.Motion.hover, value: isOn) // perf-guard: allow (hover/focus/selection state, not sample-driven)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
     }
 
-    private var fill: Color {
-        if isOn { return Theme.Palette.brandTertiary.opacity(0.22) }
-        return isHovered ? Theme.Palette.pressedFill : Theme.Palette.hoverFill
-    }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 6, style: .continuous) }
 
-    private var stroke: Color {
-        isOn ? Theme.Palette.brandTertiary.opacity(0.6) : Theme.Palette.hairline
+    private var fill: Color {
+        if isOn { return Theme.Palette.selectionFill }
+        return isHovered ? Theme.Palette.hoverFill : Color.clear
     }
 }

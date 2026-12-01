@@ -1,54 +1,224 @@
 import AppUpdaterCore
 import SwiftUI
 
-/// Updates list for the main window: a summary header over one grouped card of rows.
+/// Updates page (docs/ideas/ui-redesign/3-premium-mac.html `#page-updates`): page head, security
+/// callout, "Ready to install" / "Needs you" / "Command Line Tools" sections, the 276 pt inspector
+/// and a floating selection bar.
 struct UpdatesListView: View {
     let viewModel: UpdatesViewModel
     let updates: [AvailableUpdate]
+    /// Homebrew formulae shown as their own section; nil on per-source pages.
+    var formulaeModel: FormulaeModel?
 
-    @AppStorage("updates.filter") private var filter: UpdateFilter = .all
     @State private var searchText = ""
+    /// Checked updates for "Update Selected".
+    @State private var selection: Set<AvailableUpdate.ID> = []
+    @State private var isInstallingSelection = false
+    /// Row shown in the right-hand inspector; nil follows the first row.
+    @State private var focusedID: AvailableUpdate.ID?
+    /// Row whose release-notes preview is open (hover, or space on the focused row).
+    @State private var previewID: AvailableUpdate.ID?
+    @AppStorage("updates.showsInspector") private var showsInspector = true
+    @FocusState private var isListFocused: Bool
+    /// Ids this page shows, kept live for the toolbar's Update All / Update Selected.
+    @State private var pageIDs: Set<AvailableUpdate.ID> = []
 
     var body: some View {
         let ordered = Self.securityFirst(updates)
-        let searched = SearchQuery(searchText).filter(ordered) { update in
+        let visible = SearchQuery(searchText).filter(ordered) { update in
             [update.app.name, update.app.bundleIdentifier, update.app.shortVersion, update.newVersion,
              update.source.displayName]
         }
-        let visible = searched.filter { filter.includes($0, viewModel: viewModel) }
         Group {
-            if ordered.isEmpty {
+            if ordered.isEmpty && !hasFormulae {
                 emptyState
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                        UpdatesSummaryHeader(viewModel: viewModel, updates: ordered)
-                        PageToolbar(
-                            prompt: String(localized: "Search updates"), search: $searchText, shownCount: visible.count
-                        ) {
-                            FilterCapsule(options: UpdateFilter.allCases, selection: $filter, title: \.title) { option in
-                                searched.count { option.includes($0, viewModel: viewModel) }
-                            }
-                        }
-                        if visible.isEmpty {
-                            EmptyStateView(
-                                symbol: "line.3.horizontal.decrease.circle",
-                                title: String(localized: "No updates match"),
-                                message: String(localized: "Try another filter or search term.")
-                            )
-                            .frame(minHeight: 220)
-                            .surface(.raised)
-                        } else {
-                            rowsCard(visible)
-                        }
+                HStack(spacing: 0) {
+                    listColumn(ordered: ordered, visible: visible)
+                    if showsInspector, let focused = inspectorUpdate(visible) {
+                        UpdatesInspector(update: focused, viewModel: viewModel, ownsUpdateShortcut: selectionCount == 0)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
-                    .padding(Theme.Spacing.page)
-                    .frame(maxWidth: Theme.Spacing.contentWidth)
-                    .frame(maxWidth: .infinity)
                 }
+                .animation(Theme.Motion.content, value: showsInspector)
             }
         }
-        .pageBackground()
+        .background(Theme.Palette.canvas)
+        .windowToolbar { toolbarItems }
+        .onAppear(perform: appeared)
+        .onChange(of: updates.map(\.id)) { _, ids in pageIDs = Set(ids) }
+        .task {
+            if let formulaeModel, formulaeModel.state == .idle { await formulaeModel.refresh() }
+        }
+        .onChange(of: selectableIDs) { _, ids in
+            let kept = selection.intersection(ids)
+            if kept != selection { selection = kept }
+        }
+    }
+
+    // MARK: List
+
+    private func listColumn(ordered: [AvailableUpdate], visible: [AvailableUpdate]) -> some View {
+        ZStack(alignment: .bottom) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        DemoPageHead(title: String(localized: "Updates"), summary: summary(ordered))
+                        if ordered.isEmpty {
+                            emptyState.frame(minHeight: 160)
+                        } else if visible.isEmpty {
+                            EmptyStateView(
+                                symbol: "magnifyingglass",
+                                title: String(localized: "No updates match"),
+                                message: String(localized: "Try another search term.")
+                            )
+                            .frame(minHeight: 200)
+                        } else {
+                            UpdatesGroupedList(
+                                viewModel: viewModel, updates: visible, selection: $selection, previewID: $previewID,
+                                focusedID: showsInspector ? inspectorUpdate(visible)?.id : nil,
+                                onFocus: { focusedID = $0.id; showsInspector = true; isListFocused = true }
+                            )
+                            // Its release-notes preview may hang over the sections below.
+                            .zIndex(1)
+                        }
+                        if let formulaeModel, hasFormulae {
+                            UpdatesFormulaeSection(model: formulaeModel)
+                                .padding(.top, 18)
+                                .padding(.horizontal, 20)
+                        }
+                        // Demo spacer under the last section, room for the selection bar.
+                        Color.clear.frame(height: 84)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .focusable()
+                .focused($isListFocused)
+                .focusEffectDisabled()
+                .onKeyPress(.downArrow) { moveFocus(by: 1, in: visible, proxy: proxy) }
+                .onKeyPress(.upArrow) { moveFocus(by: -1, in: visible, proxy: proxy) }
+                .onKeyPress(.space) { toggleNotes(visible) }
+            }
+            if selectionCount > 0 {
+                UpdatesSelectionBar(
+                    count: selectionCount,
+                    size: viewModel.totalDownloadSize(updates.filter { selection.contains($0.id) }),
+                    isBusy: isInstallingSelection,
+                    canSkip: !selection.isEmpty,
+                    onUpdate: installSelection,
+                    onSkip: skipSelection,
+                    onClear: clearSelection
+                )
+                .padding(.bottom, 18)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.Motion.content, value: selectionCount == 0)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Demo `[data-summary]`: "**14 updates**, one fixes a security issue. 2 need you before they can
+    /// install · 2.6 GB in total." with the security clause in red.
+    /// "one fixes an exploited vulnerability" when CISA lists one of its CVEs as exploited in the wild.
+    private func securityClause(security: Int, exploited: Int) -> String {
+        if exploited == 1 { return String(localized: "one fixes an exploited vulnerability") }
+        if exploited > 1 { return String(localized: "\(exploited) fix exploited vulnerabilities") }
+        return security == 1
+            ? String(localized: "one fixes a security issue")
+            : String(localized: "\(security) fix security issues")
+    }
+
+    private func summary(_ ordered: [AvailableUpdate]) -> Text {
+        let pending = ordered.filter { viewModel.installState(for: $0) != .installed }
+        let count = pending.count + (formulaeModel?.upgradable.count ?? 0)
+        let security = pending.filter { $0.securityInfo != nil }.count
+        let needs = UpdatesGroupedList.members(of: .needsYou, in: pending, excluding: [], viewModel: viewModel)
+            .filter { $0.securityInfo == nil }.count
+        var text = Text(count == 1 ? String(localized: "1 update") : String(localized: "\(count) updates"))
+            .fontWeight(.medium)
+            .foregroundStyle(Theme.Palette.textPrimary)
+        let exploited = pending.filter(viewModel.isActivelyExploited).count
+        if security > 0 {
+            text = text + Text(verbatim: ", ") + Text(securityClause(security: security, exploited: exploited))
+                .fontWeight(.medium)
+                .foregroundStyle(Theme.Palette.danger)
+        }
+        var tail = needs == 0
+            ? String(localized: "All of them install on their own")
+            : (needs == 1
+                ? String(localized: "1 needs you before it can install")
+                : String(localized: "\(needs) need you before they can install"))
+        if let size = viewModel.totalDownloadSize(pending) {
+            tail += " · " + String(localized: "\(size) in total")
+        }
+        return text + Text(verbatim: ". \(tail).")
+    }
+
+    // MARK: Focus and keys
+
+    /// The focused update, or the first one on screen so the panel is never empty.
+    private func inspectorUpdate(_ visible: [AvailableUpdate]) -> AvailableUpdate? {
+        let order = UpdatesGroupedList.displayOrder(visible, viewModel: viewModel)
+        return order.first { $0.id == focusedID } ?? order.first
+    }
+
+    private func moveFocus(by step: Int, in visible: [AvailableUpdate], proxy: ScrollViewProxy) -> KeyPress.Result {
+        let order = UpdatesGroupedList.displayOrder(visible, viewModel: viewModel)
+        guard !order.isEmpty else { return .ignored }
+        let current = order.firstIndex { $0.id == (inspectorUpdate(visible)?.id) } ?? 0
+        let next = order[min(max(current + step, 0), order.count - 1)]
+        focusedID = next.id
+        if previewID != nil { previewID = nil }
+        showsInspector = true
+        withAnimation(Theme.Motion.hover) { proxy.scrollTo(next.id, anchor: .center) }
+        return .handled
+    }
+
+    /// Space: the release-notes preview of the focused row (demo "space notes" / "Quick Look").
+    private func toggleNotes(_ visible: [AvailableUpdate]) -> KeyPress.Result {
+        guard let focused = inspectorUpdate(visible) else { return .ignored }
+        previewID = previewID == focused.id ? nil : focused.id
+        return .handled
+    }
+
+    // MARK: Selection
+
+    /// Checked apps plus checked command-line tools.
+    private var selectionCount: Int { selection.count + (formulaeModel?.selectedFormulae.count ?? 0) }
+
+    private func clearSelection() {
+        selection = []
+        formulaeModel?.clearSelection()
+    }
+
+    private func skipSelection() {
+        updates.filter { selection.contains($0.id) }.forEach(viewModel.skipVersion(of:))
+        selection = []
+    }
+
+    /// Sequential, like Update All, to avoid competing disk images; formulae follow the apps.
+    private func installSelection() {
+        let queue = updates.filter { selection.contains($0.id) }
+        isInstallingSelection = true
+        Task {
+            for update in queue {
+                await viewModel.install(update)
+                selection.remove(update.id)
+            }
+            await formulaeModel?.upgradeSelected()
+            isInstallingSelection = false
+        }
+    }
+
+    private var hasFormulae: Bool { !(formulaeModel?.formulae.isEmpty ?? true) }
+
+    /// Updates that can still be checked: not installed and not mid-install.
+    private var selectableIDs: Set<AvailableUpdate.ID> {
+        Set(updates.filter { Self.isSelectable(viewModel.installState(for: $0)) }.map(\.id))
+    }
+
+    static func isSelectable(_ state: UpdatesViewModel.InstallState) -> Bool {
+        state != .installed && !state.isBusy
     }
 
     /// Security updates float to the top; the stable partition keeps the incoming order otherwise.
@@ -56,22 +226,35 @@ struct UpdatesListView: View {
         updates.filter { $0.securityInfo != nil } + updates.filter { $0.securityInfo == nil }
     }
 
-    /// Rows share one raised card, separated by inset hairlines.
-    private func rowsCard(_ updates: [AvailableUpdate]) -> some View {
-        LazyVStack(spacing: 0) {
-            ForEach(Array(updates.enumerated()), id: \.element.id) { index, update in
-                if index > 0 {
-                    GlassDivider(leadingInset: 72)
-                        .padding(.trailing, Theme.Spacing.l)
-                }
-                UpdateRowView(update: update, viewModel: viewModel)
-                    .padding(.horizontal, Theme.Spacing.s)
-                    .padding(.vertical, Theme.Spacing.xs)
-            }
+    private func appeared() {
+        pageIDs = Set(updates.map(\.id))
+        // Screenshot staging only; empty in the real app.
+        if selection.isEmpty, !UpdatesScreenshotState.selection.isEmpty {
+            selection = UpdatesScreenshotState.selection.intersection(selectableIDs)
         }
-        .padding(.vertical, Theme.Spacing.s)
-        .surface(.raised)
+        if previewID == nil, let staged = UpdatesScreenshotState.previewID { previewID = staged }
     }
+
+    // MARK: Toolbar
+
+    @ViewBuilder
+    private var toolbarItems: some View {
+        GlassSearchField(prompt: String(localized: "Search updates"), text: $searchText)
+        Button { Task { await viewModel.refresh() } } label: { Image(systemName: "arrow.clockwise") }
+            .buttonStyle(IconButtonStyle())
+            .disabled(viewModel.isBusy)
+            .help("Check for updates (⌘R)")
+        UpdatesInstallButton(
+            viewModel: viewModel, formulaeModel: formulaeModel, pageIDs: $pageIDs, selection: $selection
+        )
+        Button { showsInspector.toggle() } label: { Image(systemName: "sidebar.right") }
+            .buttonStyle(IconButtonStyle())
+            .keyboardShortcut("i", modifiers: [.option, .command])
+            .help(showsInspector ? "Hide inspector (⌥⌘I)" : "Show inspector (⌥⌘I)")
+            .padding(.leading, 4)
+    }
+
+    // MARK: Empty states
 
     @ViewBuilder
     private var emptyState: some View {
@@ -102,121 +285,10 @@ struct UpdatesListView: View {
     }
 }
 
-/// Big glowing gradient count with "Ready to install · 1.2 GB to download" and the page's single primary action.
-private struct UpdatesSummaryHeader: View {
-    let viewModel: UpdatesViewModel
-    let updates: [AvailableUpdate]
-
-    @State private var isInstallingAll = false
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: Theme.Spacing.l) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                Text("Updates")
-                    .textCase(.uppercase)
-                    .font(Theme.Typography.eyebrow)
-                    .tracking(1.4)
-                    .foregroundStyle(Theme.Palette.textTertiary)
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
-                    Text(verbatim: "\(updates.count)")
-                        .font(Theme.Typography.numeral(64))
-                        .tracking(-1.5)
-                        .foregroundStyle(Theme.brandGradient)
-                        .glow(Theme.Palette.brand, radius: 22, opacity: 0.45)
-                        .contentTransition(.numericText())
-                    Text(updates.count == 1 ? String(localized: "update available") : String(localized: "updates available"))
-                        .font(.system(size: 22, weight: .bold))
-                        .tracking(Theme.Typography.displayTracking)
-                        .foregroundStyle(Theme.textGradient)
-                }
-                Text(subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .contentTransition(.opacity)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text(verbatim: "\(title), \(subtitle)"))
-            Spacer(minLength: Theme.Spacing.l)
-            Button(action: installAll) {
-                Label("Update All", systemImage: "arrow.down.circle.fill")
-            }
-            .buttonStyle(.primary)
-            .controlSize(.large)
-            .disabled(installable.isEmpty || isInstallingAll)
-            .help(installable.isEmpty
-                ? String(localized: "These updates need your attention one by one")
-                : String(localized: "Install \(installable.count) updates one after another"))
-            .padding(.bottom, Theme.Spacing.xxs)
-        }
-        .padding(.bottom, Theme.Spacing.xs)
-    }
-
-    private var title: String {
-        updates.count == 1
-            ? String(localized: "1 update")
-            : String(localized: "\(updates.count) updates")
-    }
-
-    /// Size covers only updates whose download size the server reported.
-    private var subtitle: String {
-        let sizes = updates.compactMap { viewModel.downloadSizes[$0.id] }
-        let pending = updates.filter { viewModel.installState(for: $0) != .installed }.count
-        var parts = [pending == updates.count
-            ? String(localized: "Ready to install")
-            : String(localized: "\(pending) still to install")]
-        if !sizes.isEmpty {
-            let total = DownloadStatus.bytes(sizes.reduce(0, +))
-            parts.append(sizes.count == updates.count
-                ? String(localized: "\(total) to download")
-                : String(localized: "At least \(total) to download"))
-        }
-        let security = updates.filter { $0.securityInfo != nil }.count
-        if security > 0 {
-            parts.append(security == 1
-                ? String(localized: "1 security update")
-                : String(localized: "\(security) security updates"))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    /// Installable updates limited to the ones this page shows (a source filter may apply).
-    private var installable: [AvailableUpdate] {
-        let shown = Set(updates.map(\.id))
-        return viewModel.installableUpdates.filter { shown.contains($0.id) }
-    }
-
-    /// Sequential, like `installAll`, to avoid competing disk images.
-    private func installAll() {
-        let queue = installable
-        isInstallingAll = true
-        Task {
-            for update in queue { await viewModel.install(update) }
-            isInstallingAll = false
-        }
-    }
-}
-
-/// Narrows the updates list: security fixes, updates "Update All" installs on its own, and
-/// the ones that need the user (App Store, installers, vendor pages).
-enum UpdateFilter: String, CaseIterable, Hashable {
-    case all, security, automatic, needsYou
-
-    var title: String {
-        switch self {
-        case .all: String(localized: "All")
-        case .security: String(localized: "Security")
-        case .automatic: String(localized: "Automatic")
-        case .needsYou: String(localized: "Needs you")
-        }
-    }
-
-    @MainActor
-    func includes(_ update: AvailableUpdate, viewModel: UpdatesViewModel) -> Bool {
-        switch self {
-        case .all: true
-        case .security: update.securityInfo != nil
-        case .automatic: viewModel.installableUpdates.contains { $0.id == update.id }
-        case .needsYou: !viewModel.installableUpdates.contains { $0.id == update.id }
-        }
-    }
+/// Screenshot staging for the Updates page (checked rows, open release-notes preview). The demo
+/// stage sets it before rendering; the real app never touches it.
+@MainActor
+enum UpdatesScreenshotState {
+    static var selection: Set<AvailableUpdate.ID> = []
+    static var previewID: AvailableUpdate.ID?
 }

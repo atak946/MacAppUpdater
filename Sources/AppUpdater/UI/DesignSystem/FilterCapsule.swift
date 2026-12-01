@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Segmented glass capsule shared by list pages; the selected segment gets a lit brand fill that slides between options.
+/// Segmented control shared by list pages; the selected segment is a raised neutral chip that slides between options.
 struct FilterCapsule<Option: Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
@@ -16,10 +16,8 @@ struct FilterCapsule<Option: Hashable>: View {
                 segment(option)
             }
         }
-        .padding(3)
-        .background(Capsule().fill(Theme.Palette.glass))
-        .background(Capsule().fill(Color.white.opacity(0.04)))
-        .overlay(Capsule().strokeBorder(Theme.Palette.hairline, lineWidth: 1))
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.s + 1, style: .continuous).fill(Theme.Palette.sunken))
         .fixedSize()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Filter"))
@@ -34,28 +32,24 @@ struct FilterCapsule<Option: Hashable>: View {
                 Text(title(option))
                 if let count {
                     Text("\(count(option))")
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(isSelected ? Theme.Palette.textPrimary : Theme.Palette.textTertiary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.white.opacity(isSelected ? 0.18 : 0.06)))
+                    .font(.system(size: 11, weight: .regular).monospacedDigit())
+                    .foregroundStyle(Theme.Palette.textTertiary)
                     .contentTransition(.numericText())
                 }
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
             .foregroundStyle(isSelected ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 4)
             .background {
                 if isSelected {
-                    Capsule()
-                        .fill(Theme.brandGradient)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 0.5))
-                        .glow(Theme.Palette.brand, radius: 8, opacity: 0.45)
+                    RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous)
+                        .fill(Theme.Palette.control)
+                        .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
                         .matchedGeometryEffect(id: "selection", in: namespace)
                 }
             }
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

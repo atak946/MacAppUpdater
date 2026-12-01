@@ -2,391 +2,199 @@ import AppKit
 import AppUpdaterCore
 import SwiftUI
 
-/// Hero for the uninstall sheet: glowing app icon, gradient name and the current step.
+/// `.sh-head`: 48 pt icon, "Uninstall <App>" and the bundle ID · Team ID (or the result) below.
 struct UninstallHeader: View {
     let app: InstalledApp
     let icon: NSImage
-    /// Glow color behind the icon (the icon's dominant color).
-    var tint: Color = Theme.Palette.danger
-    let subtitle: String
+    /// Replaces the identity line once the uninstall finished ("1.41 GB moved to the Trash").
+    var result: String?
     /// Team ID from a valid code signature, once the scan has checked it.
     var teamIdentifier: String?
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.l + 4) {
-            HeroAppIcon(image: icon, tint: tint)
-            VStack(alignment: .leading, spacing: Theme.Spacing.s - 2) {
-                Text(app.name)
-                    .font(Theme.Typography.display)
-                    .tracking(Theme.Typography.displayTracking)
-                    .foregroundStyle(Theme.textGradient)
+        HStack(alignment: .center, spacing: 14) {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Uninstall \(app.name)")
+                    .font(.system(size: 17, weight: .semibold))
+                    .tracking(-0.2)
+                    .foregroundStyle(Theme.Palette.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                HStack(spacing: Theme.Spacing.s) {
-                    StatusPill(title: subtitle, symbol: "trash", tint: Theme.Palette.danger)
-                    if let teamIdentifier {
-                        Text("Team ID: \(teamIdentifier)")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Theme.Palette.textTertiary)
-                            .textSelection(.enabled)
-                    }
-                }
-                Text(app.bundleIdentifier)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(Theme.Palette.textTertiary)
+                    .accessibilityAddTraits(.isHeader)
+                subtitle
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .lineLimit(1)
                     .textSelection(.enabled)
             }
             Spacer(minLength: 0)
         }
+        .padding(EdgeInsets(top: 22, leading: 24, bottom: 14, trailing: 24))
+    }
+
+    private var subtitle: Text {
+        if let result { return Text(result) }
+        let identifier = Text(verbatim: app.bundleIdentifier)
+            .font(.system(size: 11.5, design: .monospaced))
+            .foregroundColor(Theme.Palette.textTertiary)
+        guard let teamIdentifier else { return identifier }
+        return identifier
+            + Text(verbatim: " · ")
+            + Text("Team ID ")
+            + Text(verbatim: teamIdentifier).font(.system(size: 11.5, design: .monospaced)).foregroundColor(Theme.Palette.textTertiary)
     }
 }
 
-/// Scanning state: a spinning danger orb while related files are collected.
+/// Scanning state: a small spinner, a title and what is being looked for.
 struct UninstallScanningView: View {
     let appName: String
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.l) {
-            ScanOrb(tint: Theme.Palette.danger, isActive: true, diameter: 120) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(Theme.textGradient)
-            }
-            VStack(spacing: Theme.Spacing.s) {
-                Text("Looking for related files…")
-                    .font(.system(size: 20, weight: .bold))
-                    .tracking(-0.3)
-                    .foregroundStyle(Theme.textGradient)
-                Text("Caches, preferences and support files left behind by \(appName).")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 360)
-            }
+        VStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+                .padding(.bottom, 6)
+            Text("Looking for related files…")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Palette.textPrimary)
+            Text("Caches, preferences and support files left behind by \(appName).")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
         }
-        .padding(Theme.Spacing.xl)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5) }
     }
 }
 
-/// Tinted rounded banner, same look as the detail view's update banner.
+/// `.sh-banner`: amber callout with a glyph, the message and an optional action.
 struct UninstallBanner<Actions: View>: View {
     let symbol: String
     let tint: Color
-    let title: String
+    let message: Text
     @ViewBuilder var actions: () -> Actions
 
+    init(symbol: String, tint: Color, message: Text, @ViewBuilder actions: @escaping () -> Actions) {
+        self.symbol = symbol
+        self.tint = tint
+        self.message = message
+        self.actions = actions
+    }
+
+    init(symbol: String, tint: Color, title: String, @ViewBuilder actions: @escaping () -> Actions) {
+        self.init(symbol: symbol, tint: tint, message: Text(title), actions: actions)
+    }
+
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            IconTile(symbol: symbol, tint: tint, size: 28, glows: true)
-            Text(title)
-                .font(.system(size: 12.5, weight: .medium))
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 9) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            message
+                .font(.system(size: 12))
                 .foregroundStyle(Theme.Palette.textPrimary)
-                .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Theme.Spacing.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
             actions()
-                .buttonStyle(.secondary(tint: tint))
+                .buttonStyle(.secondary)
                 .controlSize(.small)
         }
-        .padding(Theme.Spacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.l, style: .continuous).fill(tint.opacity(0.10)))
-        .surface(.raised)
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.l, style: .continuous).strokeBorder(tint.opacity(0.28)))
+        .padding(EdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 10))
+        .background(shape.fill(tint.opacity(0.07)))
+        .overlay(shape.strokeBorder(tint.opacity(0.26), lineWidth: 0.5))
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// Hero of the ready state: the space the selection frees as a big gradient numeral inside
-/// a glowing orb whose ring fills with the share of selected items.
+/// `.sh-sum`: the space the selection frees, large, then the item count.
 struct UninstallReclaimSummary: View {
     let bytes: Int64
     let selectedCount: Int
     let totalCount: Int
 
-    private var share: Double { totalCount == 0 ? 0 : Double(selectedCount) / Double(totalCount) }
-
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.xl) {
-            ScanOrb(tint: Theme.Palette.danger, diameter: 136, progress: share) {
-                Text(bytes.formatted(.byteCount(style: .file)))
-                    .font(Theme.Typography.numeral(24))
-                    .foregroundStyle(selectedCount == 0 ? AnyShapeStyle(Theme.Palette.textTertiary) : AnyShapeStyle(Theme.textGradient))
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .frame(width: 92)
-            }
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                Text("RECLAIMABLE")
-                    .font(Theme.Typography.eyebrow)
-                    .tracking(1.4)
-                    .foregroundStyle(Theme.Palette.textTertiary)
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s - 2) {
-                    Text("\(selectedCount)")
-                        .font(Theme.Typography.numeral(44))
-                        .foregroundStyle(Theme.textGradient)
-                        .contentTransition(.numericText())
-                    Text("of \(totalCount)")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-                Text("\(selectedCount) of \(totalCount) items selected")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textTertiary)
-            }
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(CleanupFormat.preciseBytes(bytes))
+                .font(.system(size: 22, weight: .semibold).monospacedDigit())
+                .tracking(-0.44)
+                .foregroundStyle(selectedCount == 0 ? Theme.Palette.textTertiary : Theme.Palette.textPrimary)
+                .contentTransition(.numericText())
+            Text("\(selectedCount) of \(totalCount) items selected")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .contentTransition(.numericText())
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.xs)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RadialGradient(colors: [Theme.Palette.danger.opacity(0.18), .clear], center: .leading, startRadius: 0, endRadius: 260)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous))
-        )
-        .surface(.elevated, radius: Theme.Radius.xl)
+        .padding(EdgeInsets(top: 2, leading: 24, bottom: 12, trailing: 24))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(selectedCount) of \(totalCount) items selected"))
-        .accessibilityValue(Text(bytes.formatted(.byteCount(style: .file))))
+        .accessibilityValue(Text(CleanupFormat.preciseBytes(bytes)))
         .animation(Theme.Motion.content, value: bytes)
-        .animation(Theme.Motion.content, value: selectedCount)
     }
 }
 
-/// Checkbox groups: app bundle, exact matches, then "possible matches" (unchecked by default).
-struct UninstallItemList: View {
-    let plan: UninstallPlan
-    @Binding var selection: Set<URL>
-    let isDisabled: Bool
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.l + 2) {
-                group(String(localized: "Application"), items: [plan.bundle])
-                let exact = plan.leftovers.filter { $0.confidence == .exact }
-                if !exact.isEmpty {
-                    group(String(localized: "Related files"), items: exact)
-                }
-                let possible = plan.leftovers.filter { $0.confidence == .possible }
-                if !possible.isEmpty {
-                    group(
-                        String(localized: "Possible matches"),
-                        items: possible,
-                        footer: String(localized: "Named after the app, not its identifier. Review before selecting.")
-                    )
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.xl)
-            .padding(.vertical, Theme.Spacing.l)
-        }
-        .disabled(isDisabled)
-    }
-
-    private func group(_ title: String, items: [LeftoverItem], footer: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title.uppercased())
-                    .font(Theme.Typography.eyebrow)
-                    .tracking(1.4)
-                    .foregroundStyle(Theme.Palette.textTertiary)
-                Spacer()
-                if items.count > 1 {
-                    groupToggle(items)
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.xs)
-            VStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 {
-                        GlassDivider(leadingInset: 66)
-                    }
-                    UninstallItemRow(item: item, isOn: binding(for: item.url))
-                }
-            }
-            .padding(Theme.Spacing.xs)
-            .surface(.raised)
-            if let footer {
-                Text(footer)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .padding(.horizontal, Theme.Spacing.xs)
-            }
-        }
-    }
-
-    /// "Select All" / "Deselect All" for a group.
-    private func groupToggle(_ items: [LeftoverItem]) -> some View {
-        let urls = Set(items.map(\.url))
-        let allSelected = urls.isSubset(of: selection)
-        return Button(allSelected ? String(localized: "Deselect All") : String(localized: "Select All")) {
-            selection = allSelected ? selection.subtracting(urls) : selection.union(urls)
-        }
-        .buttonStyle(.plain)
-        .font(.system(size: 11.5, weight: .semibold))
-        .foregroundStyle(Theme.Palette.brandTertiary)
-    }
-
-    private func binding(for url: URL) -> Binding<Bool> {
-        Binding(
-            get: { selection.contains(url) },
-            set: { isOn in selection = isOn ? selection.union([url]) : selection.subtracting([url]) }
-        )
-    }
-}
-
-/// One checkbox row: kind tile, path and size; hover highlight, whole row toggles.
-private struct UninstallItemRow: View {
-    let item: LeftoverItem
-    @Binding var isOn: Bool
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            HStack(spacing: Theme.Spacing.m - 2) {
-                IconTile(symbol: symbol(for: item.kind), tint: tint, size: 24)
-                    .saturation(isOn ? 1 : 0.2)
-                    .opacity(isOn ? 1 : 0.7)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text(item.kind.displayName)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.Palette.textPrimary)
-                    Text(item.url.path)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.Palette.textTertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(item.url.path)
-                }
-                Spacer(minLength: Theme.Spacing.s)
-                Text(item.sizeInBytes.formatted(.byteCount(style: .file)))
-                    .font(Theme.Typography.numeral(12.5))
-                    .foregroundStyle(isOn ? Theme.Palette.textPrimary : Theme.Palette.textTertiary)
-            }
-            .contentShape(Rectangle())
-        }
-        .toggleStyle(GlassCheckboxStyle())
-        .padding(.horizontal, Theme.Spacing.s)
-        .padding(.vertical, Theme.Spacing.s - 1)
-        .hoverHighlight(isHovered, radius: Theme.Radius.m)
-        .onHover { isHovered = $0 }
-        .animation(Theme.Motion.hover, value: isOn)
-        .contextMenu {
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
-        }
-    }
-
-    private var tint: Color {
-        if item.kind == .appBundle { return Theme.Palette.brand }
-        return item.confidence == .possible ? Theme.Palette.warning : Theme.Palette.brandTertiary
-    }
-
-    private func symbol(for kind: LeftoverItem.Kind) -> String {
-        switch kind {
-        case .appBundle: "app.badge"
-        case .caches: "internaldrive"
-        case .preferences, .byHostPreferences: "gearshape"
-        case .container, .groupContainer: "shippingbox"
-        case .logs: "doc.text"
-        case .launchAgent: "bolt.horizontal"
-        case .cookies, .httpStorage, .webKit: "globe"
-        case .savedState: "macwindow"
-        case .applicationSupport: "folder"
-        }
-    }
-}
-
-/// Glass checkbox: hollow rounded square that fills with the danger gradient and glows when on.
-private struct GlassCheckboxStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: Theme.Spacing.m - 2) {
-                Box(isOn: configuration.isOn)
-                configuration.label
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
-    }
-
-    private struct Box: View {
-        let isOn: Bool
-        @Environment(\.isEnabled) private var isEnabled
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-            ZStack {
-                shape.fill(isOn ? AnyShapeStyle(Theme.gradient(for: Theme.Palette.danger)) : AnyShapeStyle(Color.white.opacity(0.05)))
-                shape.strokeBorder(Color.white.opacity(isOn ? 0.35 : 0.22), lineWidth: 1)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 9.5, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .scaleEffect(isOn ? 1 : 0.4)
-                    .opacity(isOn ? 1 : 0)
-            }
-            .frame(width: 16, height: 16)
-            .glow(Theme.Palette.danger, radius: 6, opacity: isOn && isEnabled ? 0.6 : 0)
-            .animation(Theme.Motion.press, value: isOn)
-        }
-    }
-}
-
-/// Result of the uninstall: reclaimed space as a big numeral, then anything that could not be moved.
+/// `.done-view`: green check, the space freed and where it went; anything not moved is listed below.
 struct UninstallSummary: View {
     let report: UninstallReport
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            HStack(spacing: Theme.Spacing.l) {
-                ScanOrb(tint: tint, diameter: 96) {
-                    Image(systemName: report.succeeded ? "checkmark" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 30, weight: .bold))
-                        .foregroundStyle(Theme.textGradient)
-                }
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text("RECLAIMED")
-                        .font(Theme.Typography.eyebrow)
-                        .tracking(1.4)
-                        .foregroundStyle(Theme.Palette.textTertiary)
-                    Text(report.reclaimedBytes.formatted(.byteCount(style: .file)))
-                        .font(Theme.Typography.numeral(40))
-                        .foregroundStyle(Theme.textGradient)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text(report.succeeded ? successText : partialText)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, Theme.Spacing.s)
-            .padding(.horizontal, Theme.Spacing.l)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .surface(.elevated, radius: Theme.Radius.xl)
-
+        VStack(spacing: 6) {
+            Image(systemName: report.succeeded ? "checkmark" : "exclamationmark.triangle")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(tint.opacity(0.12)))
+                .accessibilityHidden(true)
+            Text(CleanupFormat.preciseBytes(report.reclaimedBytes))
+                .font(.system(size: 22, weight: .semibold).monospacedDigit())
+                .tracking(-0.44)
+                .foregroundStyle(Theme.Palette.textPrimary)
+            Text(report.succeeded ? successText : partialText)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+                .fixedSize(horizontal: false, vertical: true)
             if !report.failures.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                    SectionHeader(eyebrow: String(localized: "Needs attention"), title: String(localized: "Not moved"))
-                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        ForEach(report.failures, id: \.url) { failure in
-                            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(Theme.Palette.warning)
-                                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                                    Text(failure.url.lastPathComponent)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(Theme.Palette.textPrimary)
-                                    Text(failure.reason)
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(Theme.Palette.textSecondary)
-                                }
-                            }
-                        }
+                failureList.padding(.top, 18)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(EdgeInsets(top: 56, leading: 24, bottom: 24, trailing: 24))
+    }
+
+    private var failureList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DemoSectionHead(title: String(localized: "Not moved"), count: report.failures.count)
+            ForEach(Array(report.failures.enumerated()), id: \.element.url) { index, failure in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "xmark.circle")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Palette.warning)
+                        .frame(width: 14)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(failure.url.lastPathComponent)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                        Text(failure.reason)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(Theme.Spacing.l)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .surface(.raised)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .overlay(alignment: .top) {
+                    if index > 0 { Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5).padding(.leading, 32) }
                 }
             }
         }
@@ -396,7 +204,7 @@ struct UninstallSummary: View {
     private var tint: Color { report.succeeded ? Theme.Palette.success : Theme.Palette.warning }
 
     private var successText: String {
-        String(localized: "Moved \(report.trashed.count) item(s) to the Trash. You can restore them from the Trash.")
+        String(localized: "moved to the Trash. Moved \(report.trashed.count) items — you can restore them from the Trash until it is emptied.")
     }
 
     private var partialText: String {
@@ -411,7 +219,7 @@ struct UninstallIntegrityBanners: View {
     let integrity: BundleIntegrity
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.s) {
+        VStack(spacing: 8) {
             if let problem = integrity.signatureProblem {
                 UninstallBanner(
                     symbol: "checkmark.seal.trianglebadge.exclamationmark",
@@ -435,5 +243,20 @@ struct UninstallIntegrityBanners: View {
         return String(
             localized: "Another app uses the same bundle ID (\(names)). Related files may belong to it, so only the app is selected."
         )
+    }
+}
+
+/// `.busy-pill`: "Moving to Trash…" over the dimmed list.
+struct UninstallBusyPill: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Moving to Trash…").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.Palette.textPrimary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Palette.glass))
+        .shadow(color: Theme.Palette.floatingShadow, radius: 18, y: 6)
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Palette.floatingLine, lineWidth: 0.5))
     }
 }

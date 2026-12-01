@@ -11,10 +11,18 @@ final class UsageHistoryModel {
     /// UserDefaults key; recording is on unless this is set to false.
     static let enabledDefaultsKey = "monitorUsageHistoryEnabled"
     private static let notifiedDefaultsKey = "monitorUsageHistoryNotified"
+    /// UserDefaults key; sustained-CPU notifications are on unless this is set to false.
+    static let notifyDefaultsKey = "monitorSustainedUsageNotify"
 
     private(set) var history: UsageHistoryBuffer
     /// Bumped on every change; summaries are cached per revision.
     private(set) var revision = 0
+    /// "Notify me about sustained high CPU" on the System page.
+    var notifiesSustainedUsage: Bool {
+        didSet { defaults.set(notifiesSustainedUsage, forKey: Self.notifyDefaultsKey) }
+    }
+    /// The System page's "Record" switch: the saved choice, kept in step with `start()` / `stop()`.
+    private(set) var isRecordingEnabled: Bool
 
     private let recorder: any ProcessUsageRecording
     private let store: UsageHistoryStore?
@@ -31,6 +39,7 @@ final class UsageHistoryModel {
     @ObservationIgnored private var isDirty = false
     @ObservationIgnored private var topCache: [UsageWindow: (revision: Int, apps: [AppUsageSummary])] = [:]
     @ObservationIgnored private var hogCache: [UsageWindow: (revision: Int, hogs: [SustainedHog])] = [:]
+    @ObservationIgnored private var timelineCache: [UsageWindow: (revision: Int, buckets: [UsageBucket])] = [:]
     @ObservationIgnored private var iconCache: [String: NSImage] = [:]
 
     init(
@@ -49,6 +58,8 @@ final class UsageHistoryModel {
         self.interval = interval
         self.saveInterval = saveInterval
         self.history = UsageHistoryBuffer(capacity: capacity)
+        self.notifiesSustainedUsage = defaults.object(forKey: Self.notifyDefaultsKey) as? Bool ?? true
+        self.isRecordingEnabled = Self.isEnabled(in: defaults)
     }
 
     static func isEnabled(in defaults: UserDefaults) -> Bool {
@@ -84,6 +95,13 @@ final class UsageHistoryModel {
         let entries = history.entries
         let logger = logger
         saveQueue.sync { Self.save(entries, to: store, logger: logger) }
+    }
+
+    /// The System page's "Record" switch: remembers the choice and starts or stops recording now.
+    func setRecording(_ isOn: Bool) {
+        defaults.set(isOn, forKey: Self.enabledDefaultsKey)
+        isRecordingEnabled = isOn
+        if isOn { start() } else { stop() }
     }
 
     private func restore(_ stored: [UsageMinute]) {
@@ -138,6 +156,16 @@ final class UsageHistoryModel {
         return hogs
     }
 
+    /// Total recorded CPU per bar of the window's timeline, oldest first; bars inside a sustained stretch are flagged.
+    func timeline(_ window: UsageWindow, now: Date = Date()) -> [UsageBucket] {
+        if let cached = timelineCache[window], cached.revision == revision { return cached.buckets }
+        let buckets = UsageBucket.make(
+            entries: history.entries, window: window, now: now, hogs: sustainedHogs(window)
+        )
+        timelineCache[window] = (revision, buckets)
+        return buckets
+    }
+
     /// App icon for a bundle path, cached.
     func icon(forBundlePath path: String?) -> NSImage? {
         guard let path else { return nil }
@@ -149,9 +177,19 @@ final class UsageHistoryModel {
 
     // MARK: Notifications
 
+    /// True when this app posted a notification about the hog's busy run ("you were notified").
+    func wasNotified(about hog: SustainedHog) -> Bool {
+        let notified = defaults.dictionary(forKey: Self.notifiedDefaultsKey) as? [String: Double] ?? [:]
+        guard let time = notified[hog.id] else { return false }
+        let posted = Date(timeIntervalSince1970: time)
+        // Posted when the first ten-minute stretch qualified, which ends at most one stretch after the run.
+        return posted >= hog.runStartedAt.addingTimeInterval(-60)
+            && posted <= hog.runEndedAt.addingTimeInterval(UsageHistoryAggregator.defaultHogDuration)
+    }
+
     /// Posts once per app per day for a hog whose stretch ends with the minute just recorded.
     private func notifyNewHogs(now: Date) async {
-        guard let notifier, let latest = history.latest else { return }
+        guard notifiesSustainedUsage, let notifier, let latest = history.latest else { return }
         // Only the trailing stretch matters here; a short suffix keeps this cheap.
         let window = UsageHistoryAggregator.defaultHogDuration + 5 * 60
         let suffix = history.entries.suffix(Int(window / 30))
@@ -166,5 +204,44 @@ final class UsageHistoryModel {
             await notifier.notifySustainedUsage(hog)
         }
         defaults.set(notified, forKey: Self.notifiedDefaultsKey)
+    }
+}
+
+/// One bar of the usage timeline.
+struct UsageBucket: Identifiable, Equatable {
+    let id: Int
+    let start: Date
+    /// Average of the recorded apps' summed CPU (percent of one core) over the bar's minutes; 0 when nothing was recorded.
+    let cpuPercent: Double
+    let isHog: Bool
+
+    /// Bars per window: 60 one-minute, 36 ten-minute or 48 half-hour bars.
+    static func count(for window: UsageWindow) -> Int {
+        switch window {
+        case .hour: 60
+        case .sixHours: 36
+        case .day: 48
+        }
+    }
+
+    static func make(entries: [UsageMinute], window: UsageWindow, now: Date, hogs: [SustainedHog]) -> [UsageBucket] {
+        let count = count(for: window)
+        let length = window.duration / Double(count)
+        let start = now.addingTimeInterval(-window.duration)
+        var totals = [Double](repeating: 0, count: count)
+        var samples = [Int](repeating: 0, count: count)
+        for entry in entries where entry.timestamp > start && entry.timestamp <= now {
+            let index = min(count - 1, Int(entry.timestamp.timeIntervalSince(start) / length))
+            totals[index] += entry.apps.reduce(0) { $0 + $1.cpuPercent }
+            samples[index] += 1
+        }
+        let stretches = hogs.map { ($0.runStartedAt, $0.runEndedAt) }
+        return (0..<count).map { index in
+            let from = start.addingTimeInterval(Double(index) * length)
+            let to = from.addingTimeInterval(length)
+            let isHog = stretches.contains { $0.0 < to && $0.1 > from }
+            let average = samples[index] > 0 ? totals[index] / Double(samples[index]) : 0
+            return UsageBucket(id: index, start: from, cpuPercent: average, isHog: isHog)
+        }
     }
 }

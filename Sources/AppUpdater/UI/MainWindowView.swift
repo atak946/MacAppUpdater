@@ -17,6 +17,12 @@ struct MainWindowView: View {
     var migrationModel: MigrationModel?
 
     @State private var selection: SidebarItem?
+    /// Pages visited before / after the current one, for the toolbar's back and forward buttons.
+    @State private var backStack: [SidebarItem] = []
+    @State private var forwardStack: [SidebarItem] = []
+    @State private var isNavigatingHistory = false
+    @State private var toolbarSlot = PageToolbarSlot()
+    @AppStorage("window.sidebarCollapsed") private var isSidebarCollapsed = false
     @State private var detailApp: InstalledApp?
     @State private var mappingApp: InstalledApp?
 
@@ -53,6 +59,7 @@ struct MainWindowView: View {
         }
         .frame(minWidth: 900, minHeight: 600)
         .background(shortcuts)
+        .background(WindowChromeConfigurator())
         .sheet(item: $detailApp) { app in
             AppDetailView(app: app, viewModel: viewModel)
         }
@@ -62,6 +69,7 @@ struct MainWindowView: View {
             }
         }
         .actionErrorAlert(viewModel)
+        .onChange(of: selection) { old, _ in recordNavigation(from: old) }
         .task {
             if viewModel.state == .idle { await viewModel.refresh() }
         }
@@ -74,13 +82,15 @@ struct MainWindowView: View {
         // sizes on every model update, ~1 s of main-thread layout while a check was running.
         // The top bar sits outside the transitioning page so it never doubles during a switch
         // (not `safeAreaInset` either: the inset re-measures the whole page on every update).
-        MainWindowLayout(sidebarWidth: 236) {
+        MainWindowLayout(sidebarWidth: isSidebarCollapsed ? 0 : 220) {
             GlassSidebar(
                 viewModel: viewModel,
                 formulaeModel: formulaeModel,
-                selection: $selection
+                securityModel: securityModel,
+                selection: $selection,
+                onToggleSidebar: { withAnimation(Theme.Motion.content) { isSidebarCollapsed = true } }
             )
-            topBar
+            .opacity(isSidebarCollapsed ? 0 : 1)
             ZStack {
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,12 +98,14 @@ struct MainWindowView: View {
                     .transition(.opacity)
             }
             .animation(.easeOut(duration: 0.16), value: selection)
+            // Last, so it draws over page backgrounds that extend into the title bar's safe area.
+            topBar
         }
         .scrollContentBackground(.hidden)
         // Static: an animated backdrop forces every glass surface to re-blur each frame.
         .background { AppBackdrop(isAnimated: false).ignoresSafeArea() }
         .environment(\.isOnBackdrop, true)
-        .preferredColorScheme(.dark)
+        .environment(\.pageToolbarSlot, toolbarSlot)
         .ignoresSafeArea(.container, edges: .top)
     }
 
@@ -106,13 +118,17 @@ struct MainWindowView: View {
             OverviewView(
                 viewModel: viewModel,
                 formulaeModel: formulaeModel,
+                securityModel: securityModel,
+                cleanupModel: cleanupModel,
+                startupModel: startupModel,
+                monitorModel: monitorModel,
                 onNavigate: { selection = $0 },
                 onSelectHistory: showDetail(for:)
             )
         case .allApps:
             InstalledAppsTable(viewModel: viewModel, apps: viewModel.installedApps, migrationModel: migrationModel)
         case .updates:
-            UpdatesListView(viewModel: viewModel, updates: viewModel.updates)
+            UpdatesListView(viewModel: viewModel, updates: viewModel.updates, formulaeModel: formulaeModel)
         case .source(let kind):
             UpdatesListView(viewModel: viewModel, updates: viewModel.updates.filter { $0.source == kind })
         case .commandLineTools:
@@ -121,31 +137,29 @@ struct MainWindowView: View {
             InsightsView(
                 report: viewModel.insights,
                 isLoading: viewModel.isLoadingInsights,
+                appCount: viewModel.installedApps.count,
+                progress: viewModel.insightsProgress,
                 onSelectApp: { detailApp = $0 },
                 onRefresh: { Task { await viewModel.refreshInsights() } }
             )
             .task(id: viewModel.installedApps.count) { if viewModel.insights == nil { await viewModel.refreshInsights() } }
         case .coverage:
-            CoverageView(
-                report: viewModel.coverageReport,
-                isLoading: viewModel.isBusy,
-                actions: coverageActions,
-                onRefresh: { Task { await viewModel.refresh() } }
-            )
+            CoverageView(viewModel: viewModel, actions: coverageActions)
         case .history:
             UpdateHistoryView(
                 entries: viewModel.history,
                 onClear: { Task { await viewModel.clearHistory() } },
-                onSelect: showDetail(for:)
+                onSelect: showDetail(for:),
+                actions: viewModel.historyPageActions(goToUpdates: { selection = .updates })
             )
         case .excluded:
-            ExcludedView(viewModel: viewModel)
+            CoverageView(viewModel: viewModel, actions: coverageActions, initialTab: .excluded)
         case .cleanup:
             CleanupView(model: cleanupModel)
         case .diskUsage:
             DiskUsageView(model: diskUsageModel)
         case .system:
-            SystemMonitorView(model: monitorModel)
+            SystemMonitorView(model: monitorModel, onShowProcesses: { selection = .processes })
         case .processes:
             ProcessesView(model: monitorModel)
         case .startup:
@@ -169,84 +183,105 @@ struct MainWindowView: View {
         )
     }
 
-    private var subtitle: String {
-        switch viewModel.state {
-        case .scanning: String(localized: "Scanning applications…")
-        case .checking: String(localized: "Checking \(viewModel.installedApps.count) apps for updates…")
-        case .failed: String(localized: "Last check failed")
-        default:
-            if let lastChecked = viewModel.lastChecked {
-                String(localized: "Checked \(lastChecked.formatted(.relative(presentation: .named)))")
-            } else {
-                String(localized: "Not checked yet")
+    // MARK: Top bar
+
+    /// Unified toolbar strip in the (hidden) title bar area: last check, refresh and Update All.
+    private var topBar: some View {
+        HStack(spacing: 6) {
+            if isSidebarCollapsed {
+                // Clear of the traffic lights, which stay at the window's top-left.
+                Color.clear.frame(width: 70, height: 1)
+                Button { withAnimation(Theme.Motion.content) { isSidebarCollapsed = false } } label: {
+                    Image(systemName: "sidebar.left")
+                }
+                .buttonStyle(IconButtonStyle())
+                .help("Show Sidebar (⌃⌘S)")
+                .keyboardShortcut("s", modifiers: [.control, .command])
             }
+            HStack(spacing: 0) {
+                Button(action: goBack) { Image(systemName: "chevron.left") }
+                    .buttonStyle(IconButtonStyle())
+                    .disabled(backStack.isEmpty)
+                    .keyboardShortcut("[", modifiers: .command)
+                    .help("Back (⌘[)")
+                Button(action: goForward) { Image(systemName: "chevron.right") }
+                    .buttonStyle(IconButtonStyle())
+                    .disabled(forwardStack.isEmpty)
+                    .keyboardShortcut("]", modifiers: .command)
+                    .help("Forward (⌘])")
+            }
+            Spacer(minLength: 6)
+            // The page's own controls (search, primary action), published via `.windowToolbar`.
+            if let pageItems = toolbarSlot.content {
+                pageItems.layoutPriority(1)
+            } else {
+                refreshButton
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .frame(height: 52)
+        .background(Theme.Palette.canvas)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.Palette.hairline).frame(height: 0.5)
         }
     }
 
-    // MARK: Top bar
+    /// Default toolbar action when the page publishes none of its own.
+    var refreshButton: some View {
+            Button {
+                Task { await viewModel.refresh() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .symbolEffect(.pulse, options: .repeating, isActive: viewModel.isBusy)
+            }
+            .buttonStyle(IconButtonStyle())
+            .disabled(viewModel.isBusy)
+            .help("Check for updates (⌘R)")
+    }
 
-    /// Floating status capsule in the (hidden) title bar area: last check, refresh and Update All.
-    private var topBar: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Spacer()
-            HStack(spacing: Theme.Spacing.s) {
-                if viewModel.isBusy {
-                    ProgressView().controlSize(.mini).tint(.white)
-                }
-                Text(subtitle)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Theme.Palette.textSecondary)
-                    .contentTransition(.opacity)
-                Button {
-                    Task { await viewModel.refresh() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .symbolEffect(.pulse, options: .repeating, isActive: viewModel.isBusy)
-                }
-                .buttonStyle(IconButtonStyle())
-                .disabled(viewModel.isBusy)
-                .help("Check for updates (⌘R)")
-            }
-            .padding(.leading, Theme.Spacing.m)
-            .padding(.trailing, Theme.Spacing.xs)
-            .padding(.vertical, 2)
-            .surface(.raised, radius: 18)
-            // Overview and the updates lists carry their own Update All in the page header.
-            if !pageHasOwnUpdateAll {
-                Button {
-                    Task { await viewModel.installAll() }
-                } label: {
-                    Label("Update All", systemImage: "arrow.down.circle.fill")
-                }
-                .buttonStyle(.primary)
-                .controlSize(.small)
-                .disabled(viewModel.installableUpdates.isEmpty)
-                .help("Install all available updates")
-            }
+    private func goBack() {
+        guard let previous = backStack.popLast() else { return }
+        forwardStack.append(selection ?? .overview)
+        isNavigatingHistory = true
+        selection = previous
+    }
+
+    private func goForward() {
+        guard let next = forwardStack.popLast() else { return }
+        backStack.append(selection ?? .overview)
+        isNavigatingHistory = true
+        selection = next
+    }
+
+    /// Records ordinary navigation; back/forward moves don't push.
+    private func recordNavigation(from old: SidebarItem?) {
+        if isNavigatingHistory {
+            isNavigatingHistory = false
+            return
         }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.top, 10)
-        .padding(.bottom, Theme.Spacing.xs)
-        .frame(height: 52)
+        backStack = Array((backStack + [old ?? .overview]).suffix(30))
+        forwardStack = []
+    }
+
+    /// Pages that don't bind ⌘R themselves (rescan, reveal, retry…) keep the global "Check for Updates".
+    private var pageUsesGlobalRefresh: Bool {
+        switch selection ?? .overview {
+        case .overview, .updates, .source, .coverage, .excluded: true
+        default: false
+        }
     }
 
     /// Window-wide keyboard shortcuts that used to live on toolbar buttons.
     private var shortcuts: some View {
+        // Pages with their own ⌘R ("Check Again") take the shortcut over.
         Button("Check for Updates") { Task { await viewModel.refresh() } }
             .keyboardShortcut("r")
-            .disabled(viewModel.isBusy)
+            .disabled(viewModel.isBusy || !pageUsesGlobalRefresh)
             .hidden()
             .accessibilityHidden(true)
     }
 
-    private var pageHasOwnUpdateAll: Bool {
-        switch selection ?? .overview {
-        case .overview, .updates, .source: true
-        // Maintenance and monitor pages are unrelated to app updates.
-        case .cleanup, .diskUsage, .system, .processes, .startup, .security: true
-        default: false
-        }
-    }
 }
 
 // MARK: - Sidebar
@@ -272,7 +307,7 @@ enum SidebarItem: Hashable {
         switch self {
         case .overview: String(localized: "Overview")
         case .updates: String(localized: "Updates")
-        case .allApps: String(localized: "All Apps")
+        case .allApps: String(localized: "Applications")
         case .commandLineTools: String(localized: "Command Line Tools")
         case .insights: String(localized: "Insights")
         case .coverage: String(localized: "Coverage")
@@ -308,24 +343,24 @@ enum SidebarItem: Hashable {
         }
     }
 
-    /// Glyph shown in the sidebar icon tile.
+    /// Outline glyph in the sidebar, matching the demo's 1.5 pt line icons.
     var symbol: String {
         switch self {
-        case .overview: "heart.text.square.fill"
-        case .updates: "arrow.down.app.fill"
-        case .allApps: "square.grid.2x2.fill"
-        case .commandLineTools: "terminal.fill"
-        case .insights: "chart.bar.xaxis"
-        case .coverage: "scope"
+        case .overview: "square.grid.2x2"
+        case .updates: "arrow.down.circle"
+        case .allApps: "a.square"
+        case .commandLineTools: "apple.terminal"
+        case .insights: "chart.bar"
+        case .coverage: "checkmark.circle"
         case .history: "clock.arrow.circlepath"
         case .source(let kind): kind.symbol
-        case .excluded: "eye.slash.fill"
-        case .cleanup: "sparkles"
-        case .diskUsage: "chart.bar.doc.horizontal.fill"
-        case .system: "gauge.with.dots.needle.67percent"
-        case .processes: "list.bullet.rectangle.portrait.fill"
-        case .startup: "power.circle.fill"
-        case .security: "lock.shield.fill"
+        case .excluded: "eye.slash"
+        case .cleanup: "paintbrush"
+        case .diskUsage: "chart.pie"
+        case .system: "cpu"
+        case .processes: "chart.bar"
+        case .startup: "power"
+        case .security: "shield"
         }
     }
 
@@ -399,7 +434,7 @@ private struct MainWindowLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 3 else { return }
-        let (sidebar, topBar, page) = (subviews[0], subviews[1], subviews[2])
+        let (sidebar, page, topBar) = (subviews[0], subviews[1], subviews[2])
         let pageX = bounds.minX + sidebarWidth
         let pageWidth = max(0, bounds.width - sidebarWidth)
         sidebar.place(

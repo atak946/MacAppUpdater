@@ -38,44 +38,27 @@ extension CleanupCategory {
         case .oldInstallers: String(localized: "Disk images and installers in Downloads.")
         case .largeOldFiles: String(localized: "Big files you haven't opened in a long time.")
         case .removedAppLeftovers: String(localized: "Settings and data of apps that are no longer installed.")
-        case .updateBackups: String(localized: "Previous app versions kept to undo an update. Removing one turns off its undo.")
-        case .claudeLeftovers: String(localized: "Old Claude Code versions, the Cowork VM image and Claude desktop caches. Quit Claude first; Cowork downloads its VM again when used.")
+        case .updateBackups: String(localized: "Previous app versions kept to undo an update.")
+        case .claudeLeftovers: String(localized: "Old Claude Code versions, the Cowork VM image and Claude desktop caches.")
         }
     }
 
+    /// Monochrome outline glyph (demo `.cglyph`).
     var symbol: String {
         switch self {
-        case .userCaches: "archivebox.fill"
-        case .logs: "doc.text.fill"
-        case .xcodeDerivedData: "hammer.fill"
-        case .xcodeArchives: "shippingbox.fill"
+        case .userCaches: "archivebox"
+        case .logs: "doc.text"
+        case .xcodeDerivedData: "hammer"
+        case .xcodeArchives: "shippingbox"
         case .deviceSupport: "iphone"
         case .simulatorCaches: "ipad.and.iphone"
-        case .packageManagerCaches: "cube.box.fill"
-        case .trash: "trash.fill"
-        case .oldInstallers: "arrow.down.circle.fill"
-        case .largeOldFiles: "tray.full.fill"
+        case .packageManagerCaches: "cube"
+        case .trash: "trash"
+        case .oldInstallers: "arrow.down.app"
+        case .largeOldFiles: "tray.full"
         case .removedAppLeftovers: "app.dashed"
-        case .updateBackups: "arrow.uturn.backward.circle.fill"
-        case .claudeLeftovers: "brain"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .userCaches: Theme.Palette.brand
-        case .logs: Theme.Palette.info
-        case .xcodeDerivedData: Theme.Palette.brandTertiary
-        case .xcodeArchives: Color(red: 1.0, green: 0.56, blue: 0.32)
-        case .deviceSupport: Color(red: 0.3, green: 0.85, blue: 0.86)
-        case .simulatorCaches: Color(red: 0.42, green: 0.55, blue: 1.0)
-        case .packageManagerCaches: Theme.Palette.success
-        case .trash: Theme.Palette.danger
-        case .oldInstallers: Theme.Palette.warning
-        case .largeOldFiles: Theme.Palette.brandSecondary
-        case .removedAppLeftovers: Color(red: 0.95, green: 0.42, blue: 0.68)
-        case .updateBackups: Color(red: 0.55, green: 0.6, blue: 1.0)
-        case .claudeLeftovers: Color(red: 0.85, green: 0.47, blue: 0.34)
+        case .updateBackups: "arrow.uturn.backward"
+        case .claudeLeftovers: "asterisk"
         }
     }
 
@@ -83,24 +66,49 @@ extension CleanupCategory {
     var needsReview: Bool { !isSelectedByDefault }
 }
 
+// MARK: - Glyph
+
+/// Monochrome category symbol on a sunken rounded square (demo `.cglyph`).
+struct CleanupGlyph: View {
+    let category: CleanupCategory
+    var size: CGFloat = 32
+    var tint: Color = Theme.Palette.textSecondary
+
+    var body: some View {
+        DemoGlyph(symbol: category.symbol, size: size, tint: tint).accessibilityHidden(true)
+    }
+}
+
 // MARK: - Formatting
 
 enum CleanupFormat {
-    /// "12.4 GB".
+    /// Demo `gb()`: "12.4 GB", "410 MB", "20 KB" — one decimal from a gigabyte up.
     static func bytes(_ value: Int64) -> String {
-        value.formatted(.byteCount(style: .file))
+        let bytes = Double(value)
+        if bytes >= 1e9 {
+            return String(localized: "\((bytes / 1e9).formatted(.number.precision(.fractionLength(1)))) GB")
+        }
+        if bytes >= 1e6 { return String(localized: "\(Int((bytes / 1e6).rounded())) MB") }
+        return String(localized: "\(max(Int((bytes / 1e3).rounded()), 0)) KB")
     }
 
-    /// Number and unit separately ("12.4", "GB") for a large numeral with a smaller unit.
-    static func splitBytes(_ value: Int64) -> (number: String, unit: String) {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowsNonnumericFormatting = false
-        formatter.includesUnit = false
-        let number = formatter.string(fromByteCount: value)
-        formatter.includesUnit = true
-        formatter.includesCount = false
-        return (number, formatter.string(fromByteCount: value))
+    /// Free space as the sidebar and System page show it: whole gigabytes from 10 GB up ("158 GB").
+    static func roundedBytes(_ value: Int64) -> String {
+        guard Double(value) >= 1e10 else { return bytes(value) }
+        return String(localized: "\(Int((Double(value) / 1e9).rounded())) GB")
+    }
+
+    /// Applications demo `fmt()`: "1.41 GB", "236 MB", "3.1 MB", "14 KB".
+    static func preciseBytes(_ value: Int64) -> String {
+        let bytes = Double(value)
+        if bytes >= 1e9 {
+            return String(localized: "\((bytes / 1e9).formatted(.number.precision(.fractionLength(2)))) GB")
+        }
+        if bytes >= 1e7 { return String(localized: "\(Int((bytes / 1e6).rounded())) MB") }
+        if bytes >= 1e6 {
+            return String(localized: "\((bytes / 1e6).formatted(.number.precision(.fractionLength(1)))) MB")
+        }
+        return String(localized: "\(max(Int((bytes / 1e3).rounded()), 1)) KB")
     }
 
     /// "~/Library/Caches" for the folder that holds the item.

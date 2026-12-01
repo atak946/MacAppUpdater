@@ -39,11 +39,12 @@ struct SettingsView: View {
             if managed.isManaged {
                 Section { ManagedByOrganizationBanner() }
             }
-            Section("Checking") {
+            Section {
                 intervalPicker
-                Text("macOS may shift checks slightly to save energy.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Checking")
+            } footer: {
+                SettingsFootnote("macOS may shift checks slightly to save energy.")
             }
 
             Section("General") {
@@ -55,7 +56,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Security") {
+            Section {
                 if notarizationChangedExternally && !isExternalChangeDismissed {
                     SecuritySettingChangedBanner(
                         isEnabled: allowUnnotarized,
@@ -64,9 +65,10 @@ struct SettingsView: View {
                     )
                 }
                 notarizationToggle
-                Text("Off (recommended): updates Apple hasn't notarized are blocked. On: they install with a warning.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            } header: {
+                Text("Security")
+            } footer: {
+                SettingsFootnote("Off (recommended): updates Apple hasn't notarized are blocked. On: they install with a warning.")
             }
 
             BackupSettingsSection(onChange: onBackupSettingsChange)
@@ -158,6 +160,22 @@ struct SettingsView: View {
     }
 }
 
+/// Caption under a settings section, in the system footnote style.
+struct SettingsFootnote: View {
+    let text: LocalizedStringKey
+
+    init(_ text: LocalizedStringKey) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// Shown once per launch when the notarization toggle was changed outside App Updater.
 /// Until the user keeps the value, the installer treats it as off.
 private struct SecuritySettingChangedBanner: View {
@@ -167,9 +185,14 @@ private struct SecuritySettingChangedBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Security setting changed outside App Updater", systemImage: "exclamationmark.shield.fill")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.orange)
+            Label {
+                Text("Security setting changed outside App Updater")
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: "exclamationmark.shield")
+                    .foregroundStyle(.orange)
+            }
+            .font(.callout.weight(.semibold))
             Text("“Allow updates that aren't notarized” was changed by another program. Until you confirm it here, notarization stays required.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -185,7 +208,12 @@ private struct SecuritySettingChangedBanner: View {
             .controlSize(.small)
         }
         .padding(10)
-        .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
+                .strokeBorder(.orange.opacity(0.22), lineWidth: 0.5)
+        )
         .accessibilityElement(children: .contain)
     }
 }

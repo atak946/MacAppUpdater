@@ -20,8 +20,7 @@ struct ReleaseNotesView: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .environment(\.colorScheme, .dark)
-            .tint(Theme.Palette.brandTertiary)
+            .tint(Theme.Palette.brand)
             .task(id: notes) { await load() }
     }
 
@@ -30,9 +29,9 @@ struct ReleaseNotesView: View {
         switch phase {
         case .loading:
             HStack(spacing: Theme.Spacing.s) {
-                ProgressView().controlSize(.small).tint(.white)
+                ProgressView().controlSize(.small)
                 Text("Loading release notes…")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
         case .failed(let message):
@@ -59,7 +58,7 @@ struct ReleaseNotesView: View {
         case .plainText(let text):
             textScroll(Text(text).font(.system(.callout, design: .monospaced)))
         case .empty:
-            NotesStateView(symbol: "doc.text", tint: Theme.Palette.brand,
+            NotesStateView(symbol: "doc.text", tint: Theme.Palette.textTertiary,
                            title: String(localized: "No release notes"),
                            message: String(localized: "The developer didn't publish notes for this version.")) {
                 EmptyView()
@@ -100,7 +99,7 @@ struct ReleaseNotesView: View {
     }
 }
 
-/// Compact glass state (empty / error) sized for the notes card and popover.
+/// Compact empty / error state sized for the notes card and popover: quiet glyph, title, message.
 private struct NotesStateView<Actions: View>: View {
     let symbol: String
     let tint: Color
@@ -111,15 +110,13 @@ private struct NotesStateView<Actions: View>: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.s) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(LinearGradient(colors: [.white, tint], startPoint: .top, endPoint: .bottom))
-                .glow(tint, radius: 8, opacity: 0.7)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(tint.opacity(0.14)))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                .font(.system(size: 20))
+                .foregroundStyle(tint)
+                .frame(height: 26)
+                .accessibilityHidden(true)
             Text(title)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(Theme.textGradient)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Palette.textPrimary)
             Text(message)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.Palette.textSecondary)

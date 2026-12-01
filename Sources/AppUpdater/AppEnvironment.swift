@@ -144,7 +144,9 @@ final class AppEnvironment {
             managed: managed,
             sizeProbe: DownloadSizeProbe(),
             versionAliases: InstalledVersionAliasStore(),
-            detectedFormats: UserDefaultsDetectedFormatStore()
+            detectedFormats: UserDefaultsDetectedFormatStore(),
+            checkFailures: CheckFailureStore(),
+            exploitedVulnerabilities: CISAKnownExploitedCatalog()
         )
         let viewModel = UpdatesViewModel(
             scanner: AppScanner(),

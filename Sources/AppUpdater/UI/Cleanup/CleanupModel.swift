@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MaintenanceCore
 import Observation
@@ -28,6 +29,20 @@ final class CleanupModel {
     /// Latest successful scan; survives cleaning so "Done" can go back to it.
     private(set) var report: CleanupScanReport?
     private(set) var selection: Set<CleanupItem.ID> = []
+    /// Categories finished in the running scan, with what each found.
+    private(set) var scannedCategories: [CleanupCategory: CleanupScanProgress] = [:]
+    /// Items of the running clean, in order, and which of them are done (true = removed).
+    private(set) var cleaningItems: [CleanupItem] = []
+    private(set) var cleanedItems: [CleanupItem.ID: Bool] = [:]
+    /// The previous scan, remembered across launches for the start screen.
+    private(set) var lastScan: (date: Date, bytes: Int64)?
+
+    private static let lastScanDateKey = "cleanup.lastScan.date"
+    private static let lastScanBytesKey = "cleanup.lastScan.bytes"
+    private let defaults: UserDefaults
+    /// Finds an installed app by bundle identifier, for item icons.
+    @ObservationIgnored var appLocator: (String) -> URL? = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+    @ObservationIgnored private var icons: [String: NSImage] = [:]
 
     private let scanner: any CleanupScanning
     private let cleaner: any CleanupPerforming
@@ -38,9 +53,37 @@ final class CleanupModel {
     /// Called after every clean, e.g. so removed update backups stop offering "Undo".
     @ObservationIgnored var onCleaned: (@MainActor (CleanupResult) async -> Void)?
 
-    init(scanner: any CleanupScanning, cleaner: any CleanupPerforming) {
+    init(scanner: any CleanupScanning, cleaner: any CleanupPerforming, defaults: UserDefaults = .standard) {
         self.scanner = scanner
         self.cleaner = cleaner
+        self.defaults = defaults
+        if let date = defaults.object(forKey: Self.lastScanDateKey) as? Date {
+            lastScan = (date, Int64(defaults.integer(forKey: Self.lastScanBytesKey)))
+        }
+    }
+
+    /// The owning app's icon, when the app is installed.
+    func appIcon(for item: CleanupItem) -> NSImage? {
+        guard let bundleID = item.ownerBundleIdentifier, item.category != .removedAppLeftovers else { return nil }
+        if let cached = icons[bundleID] { return cached }
+        guard let url = appLocator(bundleID) else { return nil }
+        let image = NSWorkspace.shared.icon(forFile: url.path)
+        icons[bundleID] = image
+        return image
+    }
+
+    /// Bytes found so far in the running scan.
+    var scannedBytes: Int64 { scannedCategories.values.reduce(0) { $0 + $1.foundBytes } }
+
+    /// The category being scanned now: the first one in scan order not finished yet.
+    var currentScanCategory: CleanupCategory? {
+        guard isScanning else { return nil }
+        return CleanupCategory.allCases.first { scannedCategories[$0] == nil }
+    }
+
+    /// The item being removed now.
+    var currentCleaningItem: CleanupItem? {
+        cleaningItems.first { cleanedItems[$0.id] == nil }
     }
 
     // MARK: Derived
@@ -89,6 +132,11 @@ final class CleanupModel {
         }
     }
 
+    /// Clears the selection of `items`, e.g. "Keep Them" for Trash items.
+    func deselect(_ items: [CleanupItem]) {
+        selection = selection.subtracting(items.map(\.id))
+    }
+
     /// Selects every item of the group, or clears it when everything is already selected.
     func toggleGroup(_ group: CleanupGroup) {
         toggleItems(group.items)
@@ -113,6 +161,7 @@ final class CleanupModel {
         generation += 1
         let current = generation
         state = .scanning(progress: 0, category: nil)
+        scannedCategories = [:]
         let scanner = scanner
         let onProgress: @Sendable (CleanupScanProgress) -> Void = { [weak self] progress in
             Task { @MainActor in self?.apply(progress, generation: current) }
@@ -144,13 +193,21 @@ final class CleanupModel {
 
     private func apply(_ progress: CleanupScanProgress, generation: Int) {
         guard generation == self.generation, isScanning else { return }
+        scannedCategories[progress.category] = progress
         state = .scanning(progress: min(max(progress.fractionCompleted, 0), 1), category: progress.category)
     }
 
     private func show(_ report: CleanupScanReport) {
         self.report = report
+        remember(report)
         selection = Self.defaultSelection(for: report)
         state = .ready(report)
+    }
+
+    private func remember(_ report: CleanupScanReport) {
+        lastScan = (report.scannedAt, report.totalSize)
+        defaults.set(report.scannedAt, forKey: Self.lastScanDateKey)
+        defaults.set(Int(report.totalSize), forKey: Self.lastScanBytesKey)
     }
 
     static func defaultSelection(for report: CleanupScanReport) -> Set<CleanupItem.ID> {
@@ -161,7 +218,11 @@ final class CleanupModel {
 
     /// Moves the selection to the Trash, then rescans so the report reflects the disk again.
     func cleanSelected() async {
-        let items = selectedItems
+        // Trash first (deleted outright), then the page's order, so progress reads top to bottom.
+        let order = [CleanupCategory.trash] + CleanupCategory.displayOrder.filter { $0 != .trash }
+        let items = selectedItems.sorted {
+            (order.firstIndex(of: $0.category) ?? 99) < (order.firstIndex(of: $1.category) ?? 99)
+        }
         guard !items.isEmpty, !isBusy else { return }
         state = .cleaning
         state = .finished(await clean(items))
@@ -198,7 +259,15 @@ final class CleanupModel {
 
     /// Moves `items` to the Trash, logs failures and refreshes the report.
     private func clean(_ items: [CleanupItem]) async -> CleanupResult {
-        let result = items.isEmpty ? CleanupResult(removed: [], failed: []) : await cleaner.clean(items)
+        cleaningItems = items
+        cleanedItems = [:]
+        // The model is main-actor isolated (so Sendable); the closure only lives as long as the run.
+        let progress: @Sendable (CleanupItem, Bool) -> Void = { [self] item, removed in
+            Task { @MainActor in self.cleanedItems[item.id] = removed }
+        }
+        let result = items.isEmpty
+            ? CleanupResult(removed: [], failed: [])
+            : await cleaner.clean(items, progress: progress)
         for failure in result.failed {
             logger.error("Cleanup failed for \(failure.item.url.path, privacy: .public): \(failure.reason, privacy: .public)")
         }

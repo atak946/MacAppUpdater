@@ -1,143 +1,170 @@
+import AppKit
 import AppUpdaterCore
 import SwiftUI
 
-/// Dark glass dashboard over the user's app library. Stateless: the caller owns loading.
+/// Insights page (docs/ideas/ui-redesign/pages/insights.html): a headline, the library at a glance,
+/// warnings grouped by kind with an inspector explaining cause → effect → fix, then where the space
+/// goes. Also the analyzing and first-run states. Stateless about data: the caller owns loading.
 struct InsightsView: View {
     let report: InsightsReport?
     let isLoading: Bool
+    /// Apps being analyzed, for "Analyzing 48 apps"; optional because the report may not exist yet.
+    var appCount: Int?
+    /// Per-measurement progress while analyzing; nil shows an indeterminate bar.
+    var progress: InsightsProgress?
     let onSelectApp: (InstalledApp) -> Void
     let onRefresh: () -> Void
-    /// Narrows the chart, lists and warnings; the headline stays library-wide.
-    @State private var searchText = ""
+
+    @State private var state = InsightsPageState()
+    @AppStorage(WarningDismissals.defaultsKey) private var dismissals = WarningDismissals()
+    @FocusState private var isListFocused: Bool
+
+    private static let inspectorWidth: CGFloat = 276
+
+    private var phase: InsightsPhase {
+        if isLoading { return .loading }
+        return report == nil ? .firstRun : .report
+    }
 
     var body: some View {
         Group {
-            if let report {
-                content(report)
-            } else if isLoading {
-                EmptyStateView(
-                    symbol: nil,
-                    title: String(localized: "Analyzing your apps…"),
-                    message: String(localized: "Measuring bundle sizes, launch dates and architectures.")
-                )
-            } else {
-                EmptyStateView(
-                    symbol: "chart.bar.xaxis",
-                    title: String(localized: "No insights yet"),
-                    message: String(localized: "Scan your applications to see disk usage, unused apps and compatibility warnings."),
-                    actionTitle: String(localized: "Analyze Apps"),
-                    action: onRefresh
-                )
+            switch phase {
+            case .loading:
+                InsightsLoadingView(appCount: progress?.total ?? appCount ?? report?.totalApps, progress: progress)
+            case .firstRun:
+                InsightsFirstRunView(onAnalyze: onRefresh)
+            case .report:
+                if let report { reportView(report) }
             }
         }
-        .pageBackground()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.Palette.canvas)
+        .windowToolbar { InsightsToolbar(state: state, onRefresh: onRefresh) }
+        .onAppear(perform: syncToolbar)
+        .onChange(of: isLoading) { syncToolbar() }
+        .onChange(of: report?.generatedAt) { syncToolbar() }
+        .onChange(of: appCount) { syncToolbar() }
     }
 
-    private func content(_ fullReport: InsightsReport) -> some View {
-        let query = SearchQuery(searchText)
-        let report = fullReport.filtered(by: query)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: InsightsStyle.sectionSpacing) {
-                PageHeader(
-                    title: String(localized: "Your library, at a glance"),
-                    subtitle: String(localized: "Updated \(fullReport.generatedAt.formatted(.relative(presentation: .named)))")
-                ) {
-                    refreshButton
-                }
-                InsightsHeadline(report: fullReport)
-                PageToolbar(
-                    prompt: String(localized: "Search apps in insights"),
-                    search: $searchText,
-                    shownCount: report.apps.count
-                )
-                if !query.isEmpty, report.apps.isEmpty {
-                    EmptyStateView(
-                        symbol: "line.3.horizontal.decrease.circle",
-                        title: String(localized: "No apps match"),
-                        message: String(localized: "Try another search term.")
-                    )
-                    .frame(minHeight: 220)
-                    .surface(.raised)
-                }
-                if !report.largestApps.isEmpty {
-                    InsightsCard(eyebrow: String(localized: "Disk"), title: String(localized: "Largest apps")) {
-                        LargestAppsChart(apps: report.largestApps, onSelectApp: onSelectApp)
-                    }
-                }
-                InsightsListsRow(report: report, onSelectApp: onSelectApp)
-                if !report.warningGroups.isEmpty {
-                    InsightsCard(
-                        eyebrow: String(localized: "Health"),
-                        title: String(localized: "Warnings"),
-                        trailing: "\(report.totalWarnings)"
-                    ) {
-                        InsightsWarningsSection(groups: report.warningGroups, onSelectApp: onSelectApp)
-                    }
-                }
-            }
-            .padding(InsightsStyle.pagePadding)
-            .frame(maxWidth: Theme.Spacing.contentWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
+    private func syncToolbar() {
+        state.phase = phase
+        state.generatedAt = report?.generatedAt
+        state.appCount = appCount ?? report?.totalApps
     }
 
-    @ViewBuilder
-    private var refreshButton: some View {
-        if isLoading {
-            ProgressView().controlSize(.small).tint(.white)
-        } else {
-            Button(action: onRefresh) {
-                Label("Refresh", systemImage: "arrow.clockwise")
-            }
-            .buttonStyle(.secondary)
-        }
-    }
-}
+    // MARK: Report
 
-/// Unused and Intel-only lists, side by side when there is room.
-private struct InsightsListsRow: View {
-    let report: InsightsReport
-    let onSelectApp: (InstalledApp) -> Void
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: Theme.Spacing.l) { lists }
-            VStack(alignment: .leading, spacing: InsightsStyle.sectionSpacing) { lists }
-        }
-    }
-
-    @ViewBuilder
-    private var lists: some View {
-        list(eyebrow: String(localized: "Dormant"), title: String(localized: "Not opened in 90+ days"), apps: report.unusedApps,
-             empty: String(localized: "Every app has been used recently.")) { insight in
-            insight.lastUsedDate.map { $0.formatted(.relative(presentation: .named)) } ?? "—"
-        }
-        list(eyebrow: String(localized: "Rosetta"), title: String(localized: "Intel-only apps"), apps: report.intelOnlyApps,
-             empty: String(localized: "Everything runs natively on Apple Silicon.")) { insight in
-            InsightsStyle.bytes(insight.sizeInBytes)
-        }
-    }
-
-    private func list(
-        eyebrow: String, title: String, apps: [AppInsight], empty: String,
-        detail: @escaping (AppInsight) -> String
-    ) -> some View {
-        InsightsCard(eyebrow: eyebrow, title: title, trailing: "\(apps.count)", contentPadding: Theme.Spacing.s) {
-            if apps.isEmpty {
-                InsightsAllClear(message: empty)
-                    .padding(.horizontal, Theme.Spacing.s)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(apps.enumerated()), id: \.element.id) { index, insight in
-                        if index > 0 {
-                            GlassDivider(leadingInset: 44)
+    private func reportView(_ fullReport: InsightsReport) -> some View {
+        let content = InsightsPageContent(fullReport: fullReport, dismissals: dismissals, state: state)
+        let selected = resolvedSelection(content)
+        let showsInspector = state.showsInspector && !content.isClear
+        return HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    InsightsReportPage(
+                        content: content, state: state, selection: selected?.id,
+                        actions: rowActions(content), onJump: { anchor in
+                            withAnimation(Theme.Motion.content) { proxy.scrollTo(anchor, anchor: .top) }
                         }
-                        InsightsAppRow(app: insight.app, detail: detail(insight), onSelect: onSelectApp)
-                    }
+                    )
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .focusable()
+                .focused($isListFocused)
+                .focusEffectDisabled()
+                .onKeyPress(keys: [.upArrow, .downArrow, .delete, .return]) { press in
+                    handle(press, content: content, proxy: proxy)
                 }
             }
+            if showsInspector {
+                WarningInspector(
+                    entry: selected,
+                    insight: selected.flatMap(content.insight(for:)),
+                    isDismissed: selected.map(content.isDismissed) ?? false,
+                    actions: rowActions(content)
+                )
+                .frame(width: Self.inspectorWidth)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
-        .frame(minWidth: 300, maxWidth: .infinity, alignment: .topLeading)
+        .animation(Theme.Motion.content, value: showsInspector)
+    }
+
+    /// The stored selection while it is still listed, otherwise the most urgent warning.
+    private func resolvedSelection(_ content: InsightsPageContent) -> AppWarningEntry? {
+        content.entry(state.selection) ?? content.defaultSelection
+    }
+
+    private func rowActions(_ content: InsightsPageContent) -> WarningRowActions {
+        WarningRowActions(
+            select: { entry in
+                state.selection = entry.id
+                isListFocused = true
+            },
+            selectApp: onSelectApp,
+            dismiss: { dismiss($0, content: content) },
+            restore: { update(dismissals.restoring($0)) },
+            hideCategory: { update(dismissals.hiding($0)) },
+            showCategory: { update(dismissals.showing($0)) },
+            restoreAll: { update(WarningDismissals()) },
+            toggleCollapsed: { group in
+                let collapsed = content.isCollapsed(group)
+                withAnimation(Theme.Motion.content) {
+                    state.collapseOverrides = state.collapseOverrides.merging([group.category: !collapsed]) { _, new in new }
+                }
+            }
+        )
+    }
+
+    /// Dismisses a warning and, when it was selected, moves the selection to the next row.
+    private func dismiss(_ entry: AppWarningEntry, content: InsightsPageContent) {
+        if resolvedSelection(content)?.id == entry.id {
+            let rows = content.navigableEntries.filter { !content.isDismissed($0) }
+            let index = rows.firstIndex { $0.id == entry.id }
+            let next = index.flatMap { rows.indices.contains($0 + 1) ? rows[$0 + 1] : ($0 > 0 ? rows[$0 - 1] : nil) }
+            state.selection = next?.id
+        }
+        update(dismissals.dismissing(entry))
+    }
+
+    private func update(_ newValue: WarningDismissals) {
+        withAnimation(Theme.Motion.content) { dismissals = newValue }
+    }
+
+    // MARK: Keyboard
+
+    /// ↑ ↓ move, ⌫ dismiss, ⌘⌫ hide the kind, ⌘↩ show the app. Only while the list has focus.
+    private func handle(_ press: KeyPress, content: InsightsPageContent, proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard let current = resolvedSelection(content) else { return .ignored }
+        let isCommand = press.modifiers.contains(.command)
+        switch press.key {
+        case .delete:
+            if isCommand {
+                update(dismissals.hiding(current.warning.kind.category))
+            } else if !content.isDismissed(current) {
+                dismiss(current, content: content)
+            }
+            return .handled
+        case .return:
+            guard isCommand else { return .ignored }
+            onSelectApp(current.app)
+            return .handled
+        default:
+            return move(by: press.key == .downArrow ? 1 : -1, from: current, content: content, proxy: proxy)
+        }
+    }
+
+    private func move(
+        by step: Int, from current: AppWarningEntry, content: InsightsPageContent, proxy: ScrollViewProxy
+    ) -> KeyPress.Result {
+        let rows = content.navigableEntries
+        guard !rows.isEmpty else { return .ignored }
+        let index = rows.firstIndex { $0.id == current.id } ?? 0
+        let next = rows[min(max(index + step, 0), rows.count - 1)]
+        state.selection = next.id
+        withAnimation(Theme.Motion.hover) { proxy.scrollTo(next.id, anchor: .center) }
+        return .handled
     }
 }
 

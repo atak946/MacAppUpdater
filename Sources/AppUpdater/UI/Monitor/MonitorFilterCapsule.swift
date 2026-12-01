@@ -1,55 +1,47 @@
 import SwiftUI
 
-/// Segmented glass capsule for the Processes filter; the lit brand fill slides between options.
+/// `.fcap`: category switch of the Processes page — a 2 pt track, 22 pt segments with a quiet count,
+/// the selected one raised on the control fill. Each segment explains its category in a tooltip.
 struct MonitorFilterCapsule: View {
     @Binding var selection: ProcessFilter
     let count: (ProcessFilter) -> Int
 
-    @Namespace private var namespace
-
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(ProcessFilter.allCases) { option in
                 segment(option)
             }
         }
-        .padding(3)
-        .background(Capsule().fill(Theme.Palette.glass))
-        .background(Capsule().fill(Color.white.opacity(0.04)))
-        .overlay(Capsule().strokeBorder(Theme.Palette.hairline, lineWidth: 1))
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.Palette.track))
         .fixedSize()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Filter"))
+        .accessibilityLabel(Text("Category"))
     }
 
     private func segment(_ option: ProcessFilter) -> some View {
         let isSelected = selection == option
         return Button {
-            withAnimation(Theme.Motion.content) { selection = option }
+            selection = option
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Text(option.title)
+                    .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
                 Text("\(count(option))")
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(isSelected ? Theme.Palette.textPrimary : Theme.Palette.textTertiary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.white.opacity(isSelected ? 0.18 : 0.06)))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(isSelected ? Theme.Palette.textSecondary : Theme.Palette.textTertiary)
             }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(isSelected ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 9)
+            .frame(height: 22)
             .background {
                 if isSelected {
-                    Capsule()
-                        .fill(Theme.brandGradient)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 0.5))
-                        .glow(Theme.Palette.brand, radius: 8, opacity: 0.45) // perf-guard: allow (selected filter pill; changes only on click)
-                        .matchedGeometryEffect(id: "selection", in: namespace)
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Theme.Palette.control)
+                        .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1) // perf-guard: allow (selected segment; changes only on click)
                 }
             }
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(option.help)

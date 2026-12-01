@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Compact live CPU / memory / network strip at the top of the menu bar popover.
+/// Compact live CPU / memory / network strip in the menu bar popover.
+/// Neutral by default; a sparkline turns amber or red only when the value means something.
 struct MenuBarMonitorStrip: View {
     let model: MonitorModel
 
@@ -19,13 +20,13 @@ struct MenuBarMonitorStrip: View {
                 title: String(localized: "Memory"),
                 value: MonitorFormat.percent(model.memoryHistory.latest ?? 0),
                 history: model.memoryHistory.values,
-                tint: snapshot?.memory.pressure.tint ?? Theme.Palette.brand,
+                tint: snapshot?.memory.pressure.tint ?? Theme.Palette.brandTertiary,
                 maxValue: 1
             )
             separator
             network(inRate: snapshot?.network.bytesInPerSecond ?? 0, outRate: snapshot?.network.bytesOutPerSecond ?? 0)
         }
-        .padding(.vertical, Theme.Spacing.s + 2)
+        .padding(.vertical, Theme.Spacing.s)
         .padding(.horizontal, Theme.Spacing.m)
         .frame(maxWidth: .infinity)
         .surface(.raised, radius: Theme.Radius.l)
@@ -33,24 +34,24 @@ struct MenuBarMonitorStrip: View {
     }
 
     private var separator: some View {
-        Rectangle().fill(Theme.Palette.hairline).frame(width: 1, height: 30)
-            .padding(.horizontal, Theme.Spacing.s)
+        Rectangle().fill(Theme.Palette.hairline).frame(width: 0.5, height: 26)
+            .padding(.horizontal, Theme.Spacing.s + 2)
     }
 
     private func metric(title: String, value: String, history: [Double], tint: Color, maxValue: Double) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(title.uppercased())
-                    .font(.system(size: 9, weight: .bold))
-                    .tracking(1)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.Palette.textTertiary)
+                Spacer(minLength: 0)
                 Text(value)
-                    .font(Theme.Typography.numeral(13))
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(Theme.Palette.textPrimary)
             }
             GlowAreaChart(series: [ChartSeries(id: title, values: Array(history.suffix(40)), tint: tint)],
                           capacity: 40, maxValue: maxValue)
-                .frame(height: 16)
+                .frame(height: 12)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -58,21 +59,21 @@ struct MenuBarMonitorStrip: View {
 
     private func network(inRate: Double, outRate: Double) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            rate(symbol: "arrow.down", value: inRate, tint: Theme.Palette.brandTertiary)
-            rate(symbol: "arrow.up", value: outRate, tint: Theme.Palette.brandSecondary)
+            rate(symbol: "arrow.down", value: inRate)
+            rate(symbol: "arrow.up", value: outRate)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("Network"))
     }
 
-    private func rate(symbol: String, value: Double, tint: Color) -> some View {
+    private func rate(symbol: String, value: Double) -> some View {
         HStack(spacing: 4) {
             Image(systemName: symbol)
-                .font(.system(size: 9, weight: .heavy))
-                .foregroundStyle(tint)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(Theme.Palette.textTertiary)
             Text(MonitorFormat.rate(value))
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .lineLimit(1)
         }

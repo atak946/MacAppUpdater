@@ -24,7 +24,7 @@ final class StartupModel {
     /// Items with a launchctl change in flight.
     private(set) var pendingIDs: Set<StartupItem.ID> = []
     /// Last failed change, shown as a banner until dismissed.
-    var actionError: String?
+    var actionError: StartupActionFailure?
     /// Apple's own jobs are hidden unless the user asks for them.
     var showsAppleItems = false
 
@@ -51,6 +51,9 @@ final class StartupModel {
     }
 
     var isLoading: Bool { state == .loading }
+
+    /// Nothing to show yet: the first scan hasn't finished (or a refresh is reading again).
+    var isReading: Bool { state == .idle || state == .loading }
 
     // MARK: Loading
 
@@ -86,7 +89,36 @@ final class StartupModel {
             logger.info("Changing \(item.label, privacy: .public) was cancelled")
         } catch {
             logger.error("Changing \(item.label, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-            actionError = error.localizedDescription
+            let title = enabled
+                ? String(localized: "Couldn’t switch on \(item.label).")
+                : String(localized: "Couldn’t switch off \(item.label).")
+            actionError = StartupActionFailure(title: title, detail: error.localizedDescription)
+        }
+    }
+
+    /// Moves the job's plist to the Trash (Finder asks for a password when the folder needs one), then rescans.
+    func remove(_ item: StartupItem) async {
+        guard item.isControllable, !pendingIDs.contains(item.id) else { return }
+        pendingIDs.insert(item.id)
+        defer { pendingIDs.remove(item.id) }
+        do {
+            try await Self.moveToTrash(item.plistURL)
+            logger.info("Moved \(item.label, privacy: .public) to the Trash")
+        } catch {
+            logger.error("Removing \(item.label, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            actionError = StartupActionFailure(
+                title: String(localized: "Couldn’t remove \(item.label)."), detail: error.localizedDescription
+            )
+            return
+        }
+        await refresh()
+    }
+
+    private nonisolated static func moveToTrash(_ url: URL) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            NSWorkspace.shared.recycle([url]) { @Sendable _, error in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            }
         }
     }
 
@@ -111,7 +143,7 @@ final class StartupModel {
         NSWorkspace.shared.open(url)
     }
 
-    /// Owning app's icon; nil when no app was found (the row shows an `IconTile`).
+    /// Owning app's icon; nil when no app was found (the row shows the kind symbol).
     func icon(for item: StartupItem) -> NSImage? {
         guard let url = item.appBundleURL else { return nil }
         let key = url.path as NSString
@@ -120,4 +152,10 @@ final class StartupModel {
         iconCache.setObject(image, forKey: key)
         return image
     }
+}
+
+/// A failed launchctl change: a sentence for the banner and the tool's own message under it.
+struct StartupActionFailure: Equatable {
+    let title: String
+    let detail: String
 }

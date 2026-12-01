@@ -125,7 +125,7 @@ struct GitHubMappingsView: View {
                 .foregroundStyle(.red)
         } else if let suggestion = GitHubRepositoryMappings.suggestion(for: selectedBundleID),
                   suggestion == normalizedInput {
-            Label("Suggested repository for this app.", systemImage: "sparkles")
+            Label("Suggested repository for this app.", systemImage: "checkmark.circle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

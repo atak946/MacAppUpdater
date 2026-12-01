@@ -40,6 +40,8 @@ final class MonitorModel {
     var isOrderFrozen = false {
         didSet { if oldValue && !isOrderFrozen { refreshVisible(keepingOrder: false) } }
     }
+    /// Groups whose member processes are shown inline in the Processes list.
+    var expandedGroupIDs: Set<String> = []
     /// Group shown in the Processes inspector; nil while the inspector is closed.
     private(set) var selection: ProcessSelection?
     /// Last termination failure, shown as an alert; the view clears it.
@@ -214,6 +216,11 @@ final class MonitorModel {
         }
         guard selection?.groupID != groupID else { return }
         selection = listItems.first { $0.id == groupID }.map { ProcessSelection(item: $0, portsByPID: portsByPID) }
+    }
+
+    /// Shows or hides a group's member processes in the Processes list.
+    func setExpanded(_ groupID: String, _ isExpanded: Bool) {
+        if isExpanded { expandedGroupIDs.insert(groupID) } else { expandedGroupIDs.remove(groupID) }
     }
 
     // MARK: Derived

@@ -19,23 +19,21 @@ extension StartupItemKind {
         case .daemon: "gearshape.2.fill"
         }
     }
-
-    var tint: Color {
-        switch self {
-        case .userAgent: Theme.Palette.info
-        case .globalAgent: Theme.Palette.brand
-        case .daemon: Theme.Palette.brandSecondary
-        }
-    }
 }
 
 // MARK: - Item text
 
 extension StartupItem {
-    /// App name, else the last label component ("com.vendor.updater" → "updater").
+    /// The owning app's name for signed jobs. Jobs nobody vouches for (unsigned, or whose program is
+    /// gone) show the program itself, so the name says what actually runs ("ARMDCHelper").
     var displayName: String {
-        appName ?? label.split(separator: ".").last.map(String.init) ?? label
+        if let appName, !isUnsigned, !isMissingExecutable { return appName }
+        if let program = executableURL?.deletingPathExtension().lastPathComponent, !program.isEmpty { return program }
+        return label.split(separator: ".").last.map(String.init) ?? label
     }
+
+    /// No signature could be read because the executable isn't there (or couldn't be inspected).
+    var isMissingExecutable: Bool { signature == nil }
 
     /// When launchd starts the job, e.g. "At login · Kept alive · Every 1 hr".
     var triggerDescription: String {
@@ -55,33 +53,59 @@ extension StartupItem {
     }
 
     var matchesSearchFields: [String] {
-        [label, appName ?? "", executableURL?.path ?? ""]
+        [label, displayName, appName ?? "", executableURL?.path ?? ""]
     }
+
+    /// "Developer ID Application: Google LLC (EQHXZ8M8AV)" → "Google LLC".
+    var signerOrganization: String? {
+        guard var name = signature?.signerName, !name.isEmpty else { return nil }
+        if let colon = name.firstIndex(of: ":") { name = String(name[name.index(after: colon)...]) }
+        if let paren = name.lastIndex(of: "("), name.hasSuffix(")") { name = String(name[..<paren]) }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Glyph shown when the job has no app icon: gears for macOS jobs, a package for everything else.
+    var glyphSymbol: String { isAppleItem ? "gearshape.2" : "shippingbox" }
 }
 
-// MARK: - Signer pill
+// MARK: - Signer cell
 
-/// Apple / Team ID / Unsigned capsule for a job's executable.
+/// `.signer`: Apple / Team ID / Unsigned / Missing; color only where it means something.
 struct StartupSignerPill: View {
     let item: StartupItem
 
     var body: some View {
         if let signature = item.signature {
-            if signature.isApple {
-                StatusPill(title: String(localized: "Apple"), symbol: "apple.logo", tint: Theme.Palette.textSecondary)
-                    .help(signature.signerName ?? "")
+            if signature.isApple || item.isAppleItem && signature.isSigned {
+                label(String(localized: "Apple"), symbol: "checkmark.seal", tint: Theme.Palette.textSecondary)
+                    .help(signature.signerName ?? "Software Signing")
             } else if signature.isSigned {
-                StatusPill(title: signature.teamID ?? String(localized: "Signed"), symbol: "checkmark.seal.fill", tint: Theme.Palette.success)
-                    .monospaced()
-                    .help(signature.signerName ?? "")
+                label(signature.teamID ?? String(localized: "Signed"), symbol: "checkmark.seal",
+                      tint: Theme.Palette.textSecondary, isMono: signature.teamID != nil)
+                    .help(item.signerOrganization ?? "")
             } else {
-                StatusPill(title: String(localized: "Unsigned"), symbol: "exclamationmark.triangle.fill", tint: Theme.Palette.danger)
+                label(String(localized: "Unsigned"), symbol: "exclamationmark.triangle", tint: Theme.Palette.danger, weight: .medium)
                     .help(String(localized: "No developer signature (unsigned or ad-hoc signed)."))
             }
         } else {
-            StatusPill(title: String(localized: "Missing"), symbol: "questionmark.circle", tint: Theme.Palette.warning)
+            label(String(localized: "Missing"), symbol: "questionmark.circle", tint: Theme.Palette.warning, weight: .medium)
                 .help(String(localized: "The executable could not be found or inspected."))
         }
+    }
+
+    private func label(
+        _ title: String, symbol: String, tint: Color, weight: Font.Weight = .regular, isMono: Bool = false
+    ) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 10.5, weight: .medium))
+            Text(title)
+                .font(isMono ? .system(size: 11.5, design: .monospaced) : .system(size: 12, weight: weight))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .foregroundStyle(tint)
     }
 }
 
