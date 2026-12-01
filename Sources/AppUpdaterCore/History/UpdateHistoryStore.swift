@@ -18,6 +18,16 @@ public struct UpdateHistoryEntry: Sendable, Hashable, Identifiable, Codable {
     public let source: UpdateSourceKind?
     public let date: Date
     public let outcome: Outcome
+    // The fields below were added later: they are optional so history written by older builds
+    // still decodes (synthesized `Decodable` reads missing optionals as nil).
+    /// Bytes downloaded for this attempt; nil when nothing was downloaded or it wasn't recorded.
+    public let downloadBytes: Int64?
+    /// Seconds from the start of the download to the end of the install (or the failure).
+    public let duration: TimeInterval?
+    /// Release notes page of the offered version, when the source published one.
+    public let releaseNotesURL: URL?
+    /// First points of the inline release notes ("What changed"), when the source shipped them.
+    public let releaseHighlights: [String]?
 
     public init(
         id: UUID = UUID(),
@@ -27,7 +37,11 @@ public struct UpdateHistoryEntry: Sendable, Hashable, Identifiable, Codable {
         toVersion: String,
         source: UpdateSourceKind?,
         date: Date = Date(),
-        outcome: Outcome
+        outcome: Outcome,
+        downloadBytes: Int64? = nil,
+        duration: TimeInterval? = nil,
+        releaseNotesURL: URL? = nil,
+        releaseHighlights: [String]? = nil
     ) {
         self.id = id
         self.bundleID = bundleID
@@ -37,15 +51,39 @@ public struct UpdateHistoryEntry: Sendable, Hashable, Identifiable, Codable {
         self.source = source
         self.date = date
         self.outcome = outcome
+        self.downloadBytes = downloadBytes
+        self.duration = duration
+        self.releaseNotesURL = releaseNotesURL
+        self.releaseHighlights = releaseHighlights
     }
 
     /// Entry for an update attempt (installed version → offered version).
-    public init(update: AvailableUpdate, outcome: Outcome, date: Date = Date()) {
+    public init(
+        update: AvailableUpdate,
+        outcome: Outcome,
+        date: Date = Date(),
+        downloadBytes: Int64? = nil,
+        duration: TimeInterval? = nil,
+        releaseHighlights: [String]? = nil
+    ) {
         self.init(
             bundleID: update.app.bundleIdentifier, appName: update.app.name,
             fromVersion: update.app.shortVersion, toVersion: update.newVersion,
-            source: update.source, date: date, outcome: outcome
+            source: update.source, date: date, outcome: outcome,
+            downloadBytes: downloadBytes, duration: duration,
+            releaseNotesURL: update.releaseNotesURL ?? Self.remoteNotesURL(update.releaseNotes),
+            releaseHighlights: releaseHighlights
         )
+    }
+
+    /// True when the entry can show "What changed" or link to the notes.
+    public var hasReleaseNotes: Bool {
+        releaseNotesURL != nil || !(releaseHighlights ?? []).isEmpty
+    }
+
+    private static func remoteNotesURL(_ notes: ReleaseNotes?) -> URL? {
+        if case .remote(let url) = notes { return url }
+        return nil
     }
 
     /// Entry for a rollback of `app` to `backup.version`.

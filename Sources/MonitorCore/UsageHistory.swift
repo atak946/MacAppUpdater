@@ -13,13 +13,17 @@ public struct AppUsageSample: Sendable, Hashable {
     public let cpuPercent: Double
     /// Physical footprint of all members at the end of the interval.
     public let memoryBytes: UInt64
+    /// The member process that used the most CPU in the interval ("Google Chrome Helper (Renderer)").
+    public let topProcessName: String?
 
-    public init(id: String, name: String, bundlePath: String?, cpuPercent: Double, memoryBytes: UInt64) {
+    public init(id: String, name: String, bundlePath: String?, cpuPercent: Double, memoryBytes: UInt64,
+                topProcessName: String? = nil) {
         self.id = id
         self.name = name
         self.bundlePath = bundlePath
         self.cpuPercent = cpuPercent
         self.memoryBytes = memoryBytes
+        self.topProcessName = topProcessName
     }
 }
 
@@ -117,15 +121,33 @@ public struct SustainedHog: Identifiable, Sendable, Hashable {
     public let duration: TimeInterval
     /// End of the most recent qualifying stretch.
     public let endedAt: Date
+    /// The whole busy run around the qualifying stretch: from the earlier of the stretch's start and the
+    /// first of the uninterrupted above-threshold minutes before it, to the stretch's last minute above
+    /// the threshold. What the user reads as "Chrome averaged 94% for 38 minutes, 10:58 – 11:36".
+    public let runStartedAt: Date
+    public let runEndedAt: Date
+    /// Average percent of one core over the run.
+    public let runAverageCPUPercent: Double
+    /// The member process that was busiest most often during the run.
+    public let topProcessName: String?
 
-    public init(id: String, name: String, bundlePath: String?, averageCPUPercent: Double, duration: TimeInterval, endedAt: Date) {
+    public init(id: String, name: String, bundlePath: String?, averageCPUPercent: Double, duration: TimeInterval, endedAt: Date,
+                runStartedAt: Date? = nil, runEndedAt: Date? = nil, runAverageCPUPercent: Double? = nil,
+                topProcessName: String? = nil) {
         self.id = id
         self.name = name
         self.bundlePath = bundlePath
         self.averageCPUPercent = averageCPUPercent
         self.duration = duration
         self.endedAt = endedAt
+        self.runStartedAt = runStartedAt ?? endedAt.addingTimeInterval(-duration)
+        self.runEndedAt = runEndedAt ?? endedAt
+        self.runAverageCPUPercent = runAverageCPUPercent ?? averageCPUPercent
+        self.topProcessName = topProcessName
     }
+
+    /// Length of the busy run.
+    public var runDuration: TimeInterval { max(0, runEndedAt.timeIntervalSince(runStartedAt)) }
 }
 
 public protocol ProcessUsageRecording: Sendable {

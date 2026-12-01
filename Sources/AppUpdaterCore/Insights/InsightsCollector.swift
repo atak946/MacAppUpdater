@@ -51,10 +51,23 @@ public struct InsightsCollector: Sendable {
         updates: [AvailableUpdate] = [],
         vendorManagement: [String: VendorManagement] = [:]
     ) async -> InsightsReport {
+        await collect(apps: apps, updates: updates, vendorManagement: vendorManagement, onProgress: nil)
+    }
+
+    /// Same as `collect(apps:updates:vendorManagement:)`, reporting progress as each app's
+    /// measurements finish. `onProgress` is called from background tasks; check `sequence`.
+    public func collect(
+        apps: [InstalledApp],
+        updates: [AvailableUpdate] = [],
+        vendorManagement: [String: VendorManagement] = [:],
+        onProgress: (@Sendable (InsightsProgress) -> Void)?
+    ) async -> InsightsReport {
         let updatesByID = Dictionary(updates.map { ($0.app.bundleIdentifier, $0) }) { first, _ in first }
+        let tally = onProgress.map { InsightsProgressTally(total: apps.count, report: $0) }
+        onProgress?(InsightsProgress(total: apps.count))
         // Background work: it reads every bundle on disk and must not compete with the UI or other apps.
         let insights = await Task.detached(priority: .background) { [self] in
-            await gather(apps: apps, updatesByID: updatesByID, vendorManagement: vendorManagement)
+            await gather(apps: apps, updatesByID: updatesByID, vendorManagement: vendorManagement, tally: tally)
         }.value
         await detailsCache.retain(only: apps)
         logger.info("Collected insights for \(insights.count, privacy: .public) apps")
@@ -68,9 +81,21 @@ public struct InsightsCollector: Sendable {
         update: AvailableUpdate?,
         vendorManagement: VendorManagement? = nil
     ) async -> AppInsight {
+        await insight(for: app, update: update, vendorManagement: vendorManagement, tally: nil)
+    }
+
+    private func insight(
+        for app: InstalledApp,
+        update: AvailableUpdate?,
+        vendorManagement: VendorManagement?,
+        tally: InsightsProgressTally?
+    ) async -> AppInsight {
+        await tally?.record(.started, for: app)
         let reader = detailsReader
         let details = await detailsCache.details(for: app) { await reader.details(for: app) }
+        await tally?.record(.sized, for: app)
         let lastUsed = await readLastUsed(app.url)
+        await tally?.record(.launchDate, for: app)
         let previous = teamStore.lastKnownTeamIdentifier(for: app.bundleIdentifier)
         if previous == nil, case .signed(let team) = details.signature {
             teamStore.record(team, for: app.bundleIdentifier)
@@ -82,13 +107,15 @@ public struct InsightsCollector: Sendable {
             downloadHostChange: update.flatMap { downloadHostStore?.check($0) },
             vendorManagement: vendorManagement
         )
-        return AppInsight(
+        let insight = AppInsight(
             app: app,
             sizeInBytes: details.sizeInBytes,
             lastUsedDate: lastUsed,
             isIntelOnly: CompatibilityAnalyzer.isIntelOnly(details.executableArchitectures),
             warnings: analyzer.warnings(for: input)
         )
+        await tally?.record(.finished, for: app)
+        return insight
     }
 
     /// Cached per bundle id, version and fingerprint (across launches when the cache has defaults):
@@ -106,7 +133,8 @@ public struct InsightsCollector: Sendable {
     private func gather(
         apps: [InstalledApp],
         updatesByID: [String: AvailableUpdate],
-        vendorManagement: [String: VendorManagement]
+        vendorManagement: [String: VendorManagement],
+        tally: InsightsProgressTally?
     ) async -> [AppInsight] {
         await withTaskGroup(of: AppInsight.self, returning: [AppInsight].self) { group in
             var results: [AppInsight] = []
@@ -117,7 +145,7 @@ public struct InsightsCollector: Sendable {
                 }
                 let update = updatesByID[app.bundleIdentifier]
                 let management = vendorManagement[app.bundleIdentifier]
-                group.addTask { await insight(for: app, update: update, vendorManagement: management) }
+                group.addTask { await insight(for: app, update: update, vendorManagement: management, tally: tally) }
             }
             for await finished in group {
                 results.append(finished)

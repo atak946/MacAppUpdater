@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// Persists usage minutes as compact JSON: app ids and names are stored once in a table and each
-/// minute is `[epochSeconds, seconds, [[appIndex, cpuTenths, memoryKiB], …]]`. 24 hours of top-10
+/// minute is `[epochSeconds, seconds, [[appIndex, cpuTenths, memoryKiB, topProcessIndex?], …]]`. 24 hours of top-10
 /// minutes come to roughly 200 KB.
 ///
 /// Writes are atomic (temp file + rename). A corrupt file is moved aside to `<name>.corrupt`.
@@ -47,6 +47,14 @@ public struct UsageHistoryStore: Sendable {
     static func encode(_ minutes: [UsageMinute]) throws -> Data {
         var indexByID: [String: Int] = [:]
         var apps: [StoredApp] = []
+        var indexByProcess: [String: Int] = [:]
+        var processNames: [String] = []
+        func processIndex(_ name: String) -> Int {
+            if let index = indexByProcess[name] { return index }
+            processNames.append(name)
+            indexByProcess[name] = processNames.count - 1
+            return processNames.count - 1
+        }
         let stored = minutes.map { minute in
             StoredMinute(
                 timestamp: Int64(minute.timestamp.timeIntervalSince1970.rounded()),
@@ -57,11 +65,14 @@ public struct UsageHistoryStore: Sendable {
                         indexByID[app.id] = apps.count - 1
                         return apps.count - 1
                     }()
-                    return [Int64(index), Int64((app.cpuPercent * 10).rounded()), Int64(app.memoryBytes / 1024)]
+                    let values = [Int64(index), Int64((app.cpuPercent * 10).rounded()), Int64(app.memoryBytes / 1024)]
+                    return values + (app.topProcessName.map { [Int64(processIndex($0))] } ?? [])
                 }
             )
         }
-        return try JSONEncoder().encode(StoredHistory(version: formatVersion, apps: apps, minutes: stored))
+        return try JSONEncoder().encode(StoredHistory(
+            version: formatVersion, apps: apps, minutes: stored, processNames: processNames.isEmpty ? nil : processNames
+        ))
     }
 
     static func decode(_ data: Data) throws -> [UsageMinute] {
@@ -72,10 +83,13 @@ public struct UsageHistoryStore: Sendable {
                 timestamp: Date(timeIntervalSince1970: TimeInterval(minute.timestamp)),
                 seconds: TimeInterval(minute.seconds),
                 apps: minute.apps.compactMap { values in
-                    guard values.count == 3, history.apps.indices.contains(Int(values[0])) else { return nil }
+                    guard values.count >= 3, history.apps.indices.contains(Int(values[0])) else { return nil }
                     let app = history.apps[Int(values[0])]
+                    let names = history.processNames ?? []
+                    let topProcess = values.count > 3 && names.indices.contains(Int(values[3])) ? names[Int(values[3])] : nil
                     return AppUsageSample(id: app.id, name: app.name, bundlePath: app.bundlePath,
-                                          cpuPercent: Double(values[1]) / 10, memoryBytes: UInt64(max(0, values[2])) * 1024)
+                                          cpuPercent: Double(values[1]) / 10, memoryBytes: UInt64(max(0, values[2])) * 1024,
+                                          topProcessName: topProcess)
                 }
             )
         }
@@ -85,9 +99,11 @@ public struct UsageHistoryStore: Sendable {
         let version: Int
         let apps: [StoredApp]
         let minutes: [StoredMinute]
+        /// Busiest member process names, referenced by an optional fourth value per app; absent in older files.
+        let processNames: [String]?
 
         enum CodingKeys: String, CodingKey {
-            case version = "v", apps, minutes = "m"
+            case version = "v", apps, minutes = "m", processNames = "p"
         }
     }
 

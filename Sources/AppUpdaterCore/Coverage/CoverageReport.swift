@@ -24,6 +24,11 @@ public struct SourceCoverage: Sendable, Hashable, Identifiable {
     public var id: UpdateSourceKind { source }
     public let source: UpdateSourceKind
     public let apps: [InstalledApp]
+
+    public init(source: UpdateSourceKind, apps: [InstalledApp]) {
+        self.source = source
+        self.apps = apps
+    }
 }
 
 /// An app for which at least one source threw while checking.
@@ -59,6 +64,12 @@ public struct CoverageReport: Sendable, Hashable {
 
     /// Rounded percentage, 0...100.
     public var trackedPercentage: Int { Int((trackedFraction * 100).rounded()) }
+
+    /// Failed checks no other source covered: these apps are skipped until a check succeeds.
+    public var blockedChecks: [FailedCoverageCheck] { failed.filter { $0.fallbackSource == nil } }
+
+    /// Apps that are not updated automatically right now (ignored apps excluded).
+    public var notUpdatedCount: Int { untracked.count + blockedChecks.count }
 
     public init(results: [UpdateCheckResult], ignoredBundleIdentifiers: Set<String> = []) {
         let byName: (InstalledApp, InstalledApp) -> Bool = {

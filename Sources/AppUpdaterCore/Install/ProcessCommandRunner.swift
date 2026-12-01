@@ -21,7 +21,7 @@ public struct ProcessCommandRunner: CommandRunner {
         let commandLine = ([executable] + arguments).joined(separator: " ")
         Self.logger.debug("Running \(commandLine, privacy: .public)")
 
-        let (status, output) = try await execute(executable, arguments: arguments)
+        let (status, output) = try await execute(executable, arguments: arguments, onLine: nil)
         guard status == 0 else {
             Self.logger.error("\(commandLine, privacy: .public) failed with status \(status)")
             throw UpdaterError.commandFailed(command: commandLine, status: status, output: output)
@@ -29,7 +29,23 @@ public struct ProcessCommandRunner: CommandRunner {
         return output
     }
 
-    private func execute(_ executable: String, arguments: [String]) async throws -> (Int32, String) {
+    @discardableResult
+    public func run(
+        _ executable: String, arguments: [String], onLine: @escaping @Sendable (String) -> Void
+    ) async throws -> String {
+        let commandLine = ([executable] + arguments).joined(separator: " ")
+        Self.logger.debug("Running (streaming) \(commandLine, privacy: .public)")
+        let (status, output) = try await execute(executable, arguments: arguments, onLine: onLine)
+        guard status == 0 else {
+            Self.logger.error("\(commandLine, privacy: .public) failed with status \(status)")
+            throw UpdaterError.commandFailed(command: commandLine, status: status, output: output)
+        }
+        return output
+    }
+
+    private func execute(
+        _ executable: String, arguments: [String], onLine: (@Sendable (String) -> Void)?
+    ) async throws -> (Int32, String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -57,10 +73,32 @@ public struct ProcessCommandRunner: CommandRunner {
             // The parent's write end must be closed so the reader sees EOF on exit.
             try? pipe.fileHandleForWriting.close()
             DispatchQueue.global(qos: .utility).async {
-                let data = reader.readDataToEndOfFile()
+                let data = onLine.map { Self.drain(reader, onLine: $0) } ?? reader.readDataToEndOfFile()
                 collector.finish(output: String(decoding: data, as: UTF8.self))
             }
         }
+    }
+}
+
+extension ProcessCommandRunner {
+    /// Reads until EOF, reporting each complete line as it arrives; returns everything read.
+    fileprivate static func drain(_ reader: FileHandle, onLine: @Sendable (String) -> Void) -> Data {
+        var all = Data()
+        var pending = Data()
+        while true {
+            let chunk = reader.availableData
+            if chunk.isEmpty { break }
+            all.append(chunk)
+            pending.append(chunk)
+            // brew redraws progress with carriage returns; treat them as line ends too.
+            while let index = pending.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) {
+                let line = String(decoding: pending[pending.startIndex..<index], as: UTF8.self)
+                pending.removeSubrange(pending.startIndex...index)
+                if !line.trimmingCharacters(in: .whitespaces).isEmpty { onLine(line) }
+            }
+        }
+        if !pending.isEmpty { onLine(String(decoding: pending, as: UTF8.self)) }
+        return all
     }
 }
 

@@ -55,6 +55,18 @@ public protocol HomebrewFormulaManaging: Sendable {
     var isAvailable: Bool { get }
     func outdatedFormulae() async throws -> [OutdatedFormula]
     func upgrade(_ name: String) async throws
+    /// Same as `upgrade`, reporting brew's output line by line while it runs.
+    func upgrade(_ name: String, onLine: @escaping @Sendable (String) -> Void) async throws
+    /// Homebrew's own version ("4.4.9"), nil when it can't be read.
+    func homebrewVersion() async -> String?
+}
+
+extension HomebrewFormulaManaging {
+    public func homebrewVersion() async -> String? { nil }
+
+    public func upgrade(_ name: String, onLine: @escaping @Sendable (String) -> Void) async throws {
+        try await upgrade(name)
+    }
 }
 
 /// Talks to the `brew` command-line tool for formulae (not casks).
@@ -93,19 +105,35 @@ public struct HomebrewCLI: HomebrewFormulaManaging {
     }
 
     public func upgrade(_ name: String) async throws {
+        try await upgrade(name) { _ in }
+    }
+
+    /// Runs the local `brew --version` (no network: auto-update is disabled for every call).
+    public func homebrewVersion() async -> String? {
+        do {
+            return Self.parseVersion(try await runBrew(["--version"]))
+        } catch {
+            Self.logger.notice("brew --version failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    public func upgrade(_ name: String, onLine: @escaping @Sendable (String) -> Void) async throws {
         guard Self.isValidFormulaName(name) else {
             Self.logger.error("Rejected formula name \(name, privacy: .public)")
             throw HomebrewError.invalidFormulaName(name)
         }
         // "--" ends option parsing; the name is a separate argv entry (no shell involved).
-        try await runBrew(["upgrade", "--formula", "--", name])
+        try await runBrew(["upgrade", "--formula", "--", name], onLine: onLine)
         Self.logger.info("Upgraded formula \(name, privacy: .public)")
     }
 
     @discardableResult
-    private func runBrew(_ arguments: [String]) async throws -> String {
+    private func runBrew(_ arguments: [String], onLine: (@Sendable (String) -> Void)? = nil) async throws -> String {
         guard let brew = brewPath else { throw HomebrewError.notInstalled }
-        return try await runner.run(Self.envPath, arguments: Self.environment + [brew] + arguments)
+        let fullArguments = Self.environment + [brew] + arguments
+        guard let onLine else { return try await runner.run(Self.envPath, arguments: fullArguments) }
+        return try await runner.run(Self.envPath, arguments: fullArguments, onLine: onLine)
     }
 
     // MARK: - Pure helpers
@@ -117,6 +145,18 @@ public struct HomebrewCLI: HomebrewFormulaManaging {
         let pattern = #/[A-Za-z0-9][A-Za-z0-9@+._\-]*(/[A-Za-z0-9][A-Za-z0-9@+._\-]*){0,2}/#
         guard name.wholeMatch(of: pattern) != nil else { return false }
         return !name.split(separator: "/").contains { $0.contains("..") }
+    }
+
+    /// "Homebrew 4.4.9" (first line of `brew --version`) → "4.4.9"; git builds keep their suffix
+    /// ("4.4.9-12-gabc123").
+    public static func parseVersion(_ output: String) -> String? {
+        for line in output.split(whereSeparator: \.isNewline) {
+            let words = line.split(separator: " ")
+            guard words.count >= 2, words[0] == "Homebrew" else { continue }
+            let version = String(words[1])
+            return version.first?.isNumber == true ? version : nil
+        }
+        return nil
     }
 
     /// Parses `brew outdated --json=v2`. stderr is merged into the output by

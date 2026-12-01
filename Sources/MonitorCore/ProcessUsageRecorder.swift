@@ -89,8 +89,9 @@ public actor LiveProcessUsageRecorder: ProcessUsageRecording {
             let processes = bucket.members.flatMap { $0.processes }
             let memory = processes.reduce(UInt64(0)) { total, process in total &+ (footprint(process.pid) ?? process.memoryBytes) }
             let main = bucket.members[0]
+            let busiest = processes.max { $0.cpuPercent != $1.cpuPercent ? $0.cpuPercent < $1.cpuPercent : $0.pid > $1.pid }
             return AppUsageSample(id: bucket.id, name: main.name, bundlePath: main.bundleURL?.path,
-                                  cpuPercent: bucket.cpu, memoryBytes: memory)
+                                  cpuPercent: bucket.cpu, memoryBytes: memory, topProcessName: busiest?.name)
         }
     }
 

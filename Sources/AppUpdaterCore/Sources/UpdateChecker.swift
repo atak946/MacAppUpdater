@@ -14,19 +14,24 @@ public struct UpdateCheckResult: Sendable, Hashable, Identifiable {
     public let update: AvailableUpdate?
     /// "<source>: <message>" for each source that failed.
     public let errors: [String]
+    /// Other sources that also know the app (checked before an update was found, or all of them
+    /// when it is up to date), in priority order. Empty when unknown.
+    public let fallbackSources: [UpdateSourceKind]
 
     public init(
         app: InstalledApp,
         matchedSource: UpdateSourceKind?,
         latestVersion: String? = nil,
         update: AvailableUpdate?,
-        errors: [String] = []
+        errors: [String] = [],
+        fallbackSources: [UpdateSourceKind] = []
     ) {
         self.app = app
         self.matchedSource = matchedSource
         self.latestVersion = latestVersion
         self.update = update
         self.errors = errors
+        self.fallbackSources = fallbackSources
     }
 
     public var isUpToDate: Bool { matchedSource != nil && update == nil }
@@ -61,7 +66,17 @@ public struct UpdateChecker: Sendable {
 
     /// Returns one result per app, in the same order as `apps`.
     public func checkAllDetailed(_ apps: [InstalledApp]) async -> [UpdateCheckResult] {
-        await withTaskGroup(of: (Int, UpdateCheckResult).self) { group in
+        await checkAllDetailed(apps) { _, _ in }
+    }
+
+    /// Like `checkAllDetailed(_:)`, calling `onProgress(checked, total)` as each app finishes.
+    public func checkAllDetailed(
+        _ apps: [InstalledApp],
+        onProgress: @escaping @Sendable (_ checked: Int, _ total: Int) -> Void
+    ) async -> [UpdateCheckResult] {
+        let total = apps.count
+        onProgress(0, total)
+        return await withTaskGroup(of: (Int, UpdateCheckResult).self) { group in
             var pending = apps.enumerated().makeIterator()
             for _ in 0..<maxConcurrency {
                 guard let (index, app) = pending.next() else { break }
@@ -70,6 +85,7 @@ public struct UpdateChecker: Sendable {
             var results: [(Int, UpdateCheckResult)] = []
             while let next = await group.next() {
                 results.append(next)
+                onProgress(results.count, total)
                 if let (nextIndex, nextApp) = pending.next() {
                     group.addTask { (nextIndex, await checkDetailed(nextApp)) }
                 }
@@ -86,6 +102,7 @@ public struct UpdateChecker: Sendable {
     /// Like `check`, but also reports which source recognised the app and any errors.
     public func checkDetailed(_ app: InstalledApp) async -> UpdateCheckResult {
         var firstMatch: (kind: UpdateSourceKind, latest: String?)?
+        var matched: [UpdateSourceKind] = []
         var errors: [String] = []
         for source in sources where source.canHandle(app) {
             if Task.isCancelled { break }
@@ -94,10 +111,11 @@ public struct UpdateChecker: Sendable {
                 case .update(let update):
                     return UpdateCheckResult(
                         app: app, matchedSource: source.kind, latestVersion: update.newVersion,
-                        update: update, errors: errors
+                        update: update, errors: errors, fallbackSources: matched.filter { $0 != source.kind }
                     )
                 case .upToDate(let latest):
                     firstMatch = firstMatch ?? (source.kind, latest)
+                    if !matched.contains(source.kind) { matched.append(source.kind) }
                 case .notFound:
                     break
                 }
@@ -110,7 +128,7 @@ public struct UpdateChecker: Sendable {
         }
         return UpdateCheckResult(
             app: app, matchedSource: firstMatch?.kind, latestVersion: firstMatch?.latest,
-            update: nil, errors: errors
+            update: nil, errors: errors, fallbackSources: matched.filter { $0 != firstMatch?.kind }
         )
     }
 

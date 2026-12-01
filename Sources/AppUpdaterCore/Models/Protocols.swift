@@ -9,6 +9,24 @@ public protocol HTTPClient: Sendable {
 public protocol CommandRunner: Sendable {
     @discardableResult
     func run(_ executable: String, arguments: [String]) async throws -> String
+
+    /// Like `run`, but hands each output line to `onLine` as the tool prints it.
+    @discardableResult
+    func run(
+        _ executable: String, arguments: [String], onLine: @escaping @Sendable (String) -> Void
+    ) async throws -> String
+}
+
+extension CommandRunner {
+    /// Runners that cannot stream report every line once the tool has finished.
+    @discardableResult
+    public func run(
+        _ executable: String, arguments: [String], onLine: @escaping @Sendable (String) -> Void
+    ) async throws -> String {
+        let output = try await run(executable, arguments: arguments)
+        output.split(whereSeparator: \.isNewline).forEach { onLine(String($0)) }
+        return output
+    }
 }
 
 public protocol AppScanning: Sendable {

@@ -62,14 +62,59 @@ public struct BatteryStats: Sendable, Hashable {
     /// Max capacity vs design capacity, 0...1, when IOKit reports it.
     public let health: Double?
     public let minutesRemaining: Int?
+    /// When the Mac last switched between battery and power adapter. IOKit keeps no such timestamp,
+    /// so it is only known when the sampler saw the switch happen; nil otherwise.
+    public let powerSourceSince: Date?
 
-    public init(level: Double, isCharging: Bool, isPluggedIn: Bool, cycleCount: Int?, health: Double?, minutesRemaining: Int?) {
+    public init(level: Double, isCharging: Bool, isPluggedIn: Bool, cycleCount: Int?, health: Double?, minutesRemaining: Int?,
+                powerSourceSince: Date? = nil) {
         self.level = level
         self.isCharging = isCharging
         self.isPluggedIn = isPluggedIn
         self.cycleCount = cycleCount
         self.health = health
         self.minutesRemaining = minutesRemaining
+        self.powerSourceSince = powerSourceSince
+    }
+
+    /// The same stats with `powerSourceSince` replaced.
+    public func with(powerSourceSince since: Date?) -> BatteryStats {
+        BatteryStats(level: level, isCharging: isCharging, isPluggedIn: isPluggedIn, cycleCount: cycleCount,
+                     health: health, minutesRemaining: minutesRemaining, powerSourceSince: since)
+    }
+}
+
+/// Bytes per second read from and written to the block storage devices.
+public struct DiskThroughput: Sendable, Hashable {
+    public let readBytesPerSecond: Double
+    public let writeBytesPerSecond: Double
+
+    public init(readBytesPerSecond: Double, writeBytesPerSecond: Double) {
+        self.readBytesPerSecond = readBytesPerSecond
+        self.writeBytesPerSecond = writeBytesPerSecond
+    }
+}
+
+public enum NetworkInterfaceKind: String, Sendable, Hashable {
+    case wifi, ethernet, vpn, other
+}
+
+/// The interface carrying the default route.
+public struct NetworkInterfaceInfo: Sendable, Hashable {
+    /// "en0".
+    public let bsdName: String
+    public let kind: NetworkInterfaceKind
+    /// System Settings name ("Wi-Fi", "USB 10/100/1000 LAN", "iPhone USB"), or the BSD name.
+    public let displayName: String
+    /// Wi-Fi network name. macOS only reveals the SSID to apps with Location Services access, which
+    /// this app does not ask for, so the live sampler leaves it nil.
+    public let networkName: String?
+
+    public init(bsdName: String, kind: NetworkInterfaceKind, displayName: String, networkName: String? = nil) {
+        self.bsdName = bsdName
+        self.kind = kind
+        self.displayName = displayName
+        self.networkName = networkName
     }
 }
 
@@ -87,9 +132,19 @@ public struct SystemSnapshot: Sendable, Hashable {
     public let battery: BatteryStats?
     public let thermal: ThermalLevel
     public let uptime: TimeInterval
+    /// 0...1 of all cores spent in user code (including niced), part of `cpuUsage`.
+    public let cpuUserUsage: Double
+    /// 0...1 of all cores spent in the kernel, part of `cpuUsage`.
+    public let cpuSystemUsage: Double
+    /// Nil until two disk counter reads exist, or when IOKit reports no block storage statistics.
+    public let diskIO: DiskThroughput?
+    /// Nil when there is no default route.
+    public let networkInterface: NetworkInterfaceInfo?
 
     public init(timestamp: Date, cpuUsage: Double, perCoreUsage: [Double], memory: MemoryStats, disk: DiskStats,
-                network: NetworkThroughput, battery: BatteryStats?, thermal: ThermalLevel, uptime: TimeInterval) {
+                network: NetworkThroughput, battery: BatteryStats?, thermal: ThermalLevel, uptime: TimeInterval,
+                cpuUserUsage: Double = 0, cpuSystemUsage: Double = 0, diskIO: DiskThroughput? = nil,
+                networkInterface: NetworkInterfaceInfo? = nil) {
         self.timestamp = timestamp
         self.cpuUsage = cpuUsage
         self.perCoreUsage = perCoreUsage
@@ -99,6 +154,10 @@ public struct SystemSnapshot: Sendable, Hashable {
         self.battery = battery
         self.thermal = thermal
         self.uptime = uptime
+        self.cpuUserUsage = cpuUserUsage
+        self.cpuSystemUsage = cpuSystemUsage
+        self.diskIO = diskIO
+        self.networkInterface = networkInterface
     }
 }
 

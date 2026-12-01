@@ -48,8 +48,13 @@ public enum UsageHistoryAggregator {
         let hogs = latest.values.compactMap { app -> SustainedHog? in
             guard let stretch = latestStretch(of: app.id, in: recent, cpu: cpuByMinute, contiguous: contiguous,
                                               threshold: threshold, minimumDuration: minimumDuration) else { return nil }
+            let run = busyRun(of: app.id, stretch: stretch.range, in: recent, cpu: cpuByMinute, contiguous: contiguous,
+                              threshold: threshold)
             return SustainedHog(id: app.id, name: app.name, bundlePath: app.bundlePath,
-                                averageCPUPercent: stretch.average, duration: stretch.duration, endedAt: stretch.end)
+                                averageCPUPercent: stretch.average, duration: stretch.duration, endedAt: stretch.end,
+                                runStartedAt: recent[run.lowerBound].start, runEndedAt: recent[run.upperBound].timestamp,
+                                runAverageCPUPercent: average(of: app.id, over: run, in: recent, cpu: cpuByMinute),
+                                topProcessName: topProcess(of: app.id, over: run, in: recent))
         }
         return hogs.sorted {
             $0.averageCPUPercent != $1.averageCPUPercent ? $0.averageCPUPercent > $1.averageCPUPercent : $0.id < $1.id
@@ -76,7 +81,7 @@ public enum UsageHistoryAggregator {
     /// The newest stretch, walking back from each end minute until `minimumDuration` is covered.
     private static func latestStretch(of id: String, in minutes: [UsageMinute], cpu: [[String: Double]], contiguous: [Bool],
                                       threshold: Double, minimumDuration: TimeInterval)
-        -> (average: Double, duration: TimeInterval, end: Date)? {
+        -> (average: Double, duration: TimeInterval, end: Date, range: ClosedRange<Int>)? {
         for end in minutes.indices.reversed() where (cpu[end][id] ?? 0) > 0 {
             var seconds = 0.0
             var cpuSeconds = 0.0
@@ -89,9 +94,38 @@ public enum UsageHistoryAggregator {
             }
             guard seconds >= minimumDuration else { continue }
             let average = cpuSeconds / seconds
-            if average > threshold { return (average, seconds, minutes[end].timestamp) }
+            if average > threshold { return (average, seconds, minutes[end].timestamp, index...end) }
         }
         return nil
+    }
+
+    /// Minute indices of the busy run: back from the stretch's last minute above `threshold` through the
+    /// uninterrupted above-threshold minutes, and never shorter than the stretch's start.
+    private static func busyRun(of id: String, stretch: ClosedRange<Int>, in minutes: [UsageMinute], cpu: [[String: Double]],
+                                contiguous: [Bool], threshold: Double) -> ClosedRange<Int> {
+        let last = stretch.reversed().first { (cpu[$0][id] ?? 0) > threshold } ?? stretch.upperBound
+        var first = last
+        while first > 0, contiguous[first], (cpu[first - 1][id] ?? 0) > threshold { first -= 1 }
+        return min(first, stretch.lowerBound)...last
+    }
+
+    /// Time-weighted average CPU of one app over a range of minutes.
+    private static func average(of id: String, over range: ClosedRange<Int>, in minutes: [UsageMinute],
+                                cpu: [[String: Double]]) -> Double {
+        let seconds = range.reduce(0.0) { $0 + minutes[$1].seconds }
+        guard seconds > 0 else { return 0 }
+        return range.reduce(0.0) { $0 + (cpu[$1][id] ?? 0) * minutes[$1].seconds } / seconds
+    }
+
+    /// The member process named busiest in most of the run's minutes, CPU-weighted.
+    private static func topProcess(of id: String, over range: ClosedRange<Int>, in minutes: [UsageMinute]) -> String? {
+        var weights: [String: Double] = [:]
+        for index in range {
+            for app in minutes[index].apps where app.id == id {
+                if let name = app.topProcessName { weights[name, default: 0] += app.cpuPercent * minutes[index].seconds }
+            }
+        }
+        return weights.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }?.key
     }
 
     private static func ordersBefore(_ lhs: AppUsageSummary, _ rhs: AppUsageSummary) -> Bool {

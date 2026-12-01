@@ -75,7 +75,8 @@ public actor InstalledVersionAliasStore: InstalledVersionAliasing {
             else { return result }
             return UpdateCheckResult(
                 app: result.app, matchedSource: result.matchedSource,
-                latestVersion: update.newVersion, update: nil, errors: result.errors
+                latestVersion: update.newVersion, update: nil, errors: result.errors,
+                fallbackSources: result.fallbackSources
             )
         }
     }

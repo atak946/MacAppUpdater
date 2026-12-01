@@ -19,6 +19,9 @@ enum CPUUsageMath {
     struct Usage: Sendable, Hashable {
         let total: Double
         let perCore: [Double]
+        /// User (including niced) and kernel shares of all cores, 0...1; they add up to `total`.
+        var user: Double = 0
+        var system: Double = 0
     }
 
     /// Computes usage between `previous` and `current`.
@@ -29,15 +32,19 @@ enum CPUUsageMath {
             : Array(repeating: CPUCoreTicks(user: 0, system: 0, idle: 0, nice: 0), count: current.count)
         var busyTotal: UInt64 = 0
         var allTotal: UInt64 = 0
+        var systemTotal: UInt64 = 0
         var perCore: [Double] = []
         perCore.reserveCapacity(current.count)
         for (old, new) in zip(baseline, current) {
             let (busy, all) = delta(old, new)
             busyTotal += busy
             allTotal += all
+            systemTotal += UInt64(new.system &- old.system)
             perCore.append(ratio(busy, all))
         }
-        return Usage(total: ratio(busyTotal, allTotal), perCore: perCore)
+        let systemShare = ratio(min(systemTotal, busyTotal), allTotal)
+        let total = ratio(busyTotal, allTotal)
+        return Usage(total: total, perCore: perCore, user: max(0, total - systemShare), system: systemShare)
     }
 
     /// Busy (user + system + nice) and total ticks elapsed between two core samples.
