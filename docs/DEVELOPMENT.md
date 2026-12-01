@@ -99,7 +99,11 @@ a real Mac's apps, processes or files:
 ```bash
 scripts/render-screenshots.sh              # builds the app, renders English and Turkish
 scripts/render-screenshots.sh --skip-build
+APP_BINARY=/path/to/AppUpdater.app/Contents/MacOS/AppUpdater scripts/render-screenshots.sh --skip-build
 ```
+
+`APP_BINARY` must point inside an assembled `.app`: SwiftUI reads translations from `Bundle.main`, so a bare
+`.build/debug/AppUpdater` renders every language in English.
 
 The script runs the app binary with `--render-screenshots <dir>`. In that mode the app uses throwaway defaults
 and demo data, starts no scans, update checks or network calls, renders each PNG and quits.

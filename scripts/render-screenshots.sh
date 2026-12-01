@@ -5,11 +5,13 @@
 # The app binary runs headless in screenshot mode (`--render-screenshots <dir>`): it shows no
 # window, starts no scan, update check, Sparkle or usage recorder, renders the PNGs and exits.
 #
-# Usage: scripts/render-screenshots.sh [--skip-build]
+# Usage: [APP_BINARY=<path>] scripts/render-screenshots.sh [--skip-build]
+# APP_BINARY overrides the binary to run. It must sit inside an assembled .app (translations are read
+# from Bundle.main); a bare .build/debug/AppUpdater renders every language in English.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_BINARY="$ROOT/build/AppUpdater.app/Contents/MacOS/AppUpdater"
+APP_BINARY="${APP_BINARY:-$ROOT/build/AppUpdater.app/Contents/MacOS/AppUpdater}"
 ICON="$ROOT/Packaging/AppIcon.icns"
 IMAGES="$ROOT/docs/images"
 LANGUAGES=(en tr)

@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/en/hero.png" alt="The App Updater window on the Overview page, with pending updates and system status" width="900">
+  <img src="docs/images/en/hero.png" alt="The App Updater window on the Overview page, with a prioritized Needs you list and health cards for updates, security, storage and performance" width="900">
 </p>
 
 <p align="center">
@@ -43,13 +43,13 @@ It lives in the menu bar, and the main window adds cleanup, a system monitor and
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/en/updates.png" alt="Updates page with several pending updates, one tagged Security">
+      <img src="docs/images/en/updates.png" alt="Updates page with an actively exploited Chrome security update pinned on top, the ready-to-install list and an inspector with release notes">
       <h3>🔄 Updates</h3>
       One list for App Store, Sparkle, Homebrew, GitHub, Electron and vendor updates, with release notes,
       progress and one-click revert. Updates whose notes mention security fixes or CVEs come first.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/en/menubar.png" alt="Menu bar panel with live CPU, memory and network and pending updates">
+      <img src="docs/images/en/menubar.png" alt="Menu bar panel with pending updates and live CPU, memory and network">
       <h3>📍 From the menu bar</h3>
       Pending updates, live CPU, memory and network, and Update All, one click away. Scheduled checks
       can install updates for you, within the rules you set.
@@ -57,13 +57,13 @@ It lives in the menu bar, and the main window adds cleanup, a system monitor and
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/en/system.png" alt="System monitor with CPU, memory, disk and network gauges and charts">
+      <img src="docs/images/en/system.png" alt="System monitor with a sustained high CPU alert, CPU, memory and disk cards, load and network charts and top consumers">
       <h3>📈 System monitor</h3>
       CPU per core, memory pressure, disk, network and battery, plus a 24-hour history of the heaviest
       apps that warns when one keeps the CPU busy.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/en/processes.png" alt="Processes grouped by app with CPU, memory, network and thread columns">
+      <img src="docs/images/en/processes.png" alt="Processes grouped by app with ports, CPU, memory, network and thread columns and an inspector for the selected app">
       <h3>⚙️ Processes</h3>
       Processes grouped by app, with CPU, memory, network and threads. Sort, filter, inspect open ports
       and quit or force quit.
@@ -71,16 +71,30 @@ It lives in the menu bar, and the main window adds cleanup, a system monitor and
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/en/cleanup.png" alt="Cleanup page with caches, developer files and leftovers of removed apps">
+      <img src="docs/images/en/cleanup.png" alt="Cleanup page with the selected total, categories such as Xcode Derived Data and App Caches, and an inspector">
       <h3>🧹 Cleanup</h3>
       Caches, logs, Xcode and simulator data, package manager caches, old installers, large files and
       leftovers of apps you already deleted. Everything goes to the Trash.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/en/insights.png" alt="Insights page with compatibility and notarization warnings">
+      <img src="docs/images/en/insights-report.png" alt="Insights page with warnings grouped by severity, such as a changed developer and Intel-only apps, and an inspector">
       <h3>🔍 Insights</h3>
       The largest, unused and Intel-only apps, plus warnings for broken signatures, missing
       notarization, a changed developer or download host, and updates your macOS can't run.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/en/allapps.png" alt="Applications page listing every installed app with version, status and update source, and an inspector for the selected app">
+      <h3>🗂️ Applications</h3>
+      Every installed app with its version, update status and source. Filter by updates or issues, see
+      release notes and warnings for one app, update it or uninstall it with its leftovers.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/en/security.png" alt="Security page with the firewall flagged as needing action, recommendations and the protections that are on">
+      <h3>🛡️ Security</h3>
+      FileVault, firewall, Gatekeeper, SIP and more, sorted by what needs action first, with plain
+      explanations and a button that opens the right System Settings pane.
     </td>
   </tr>
 </table>

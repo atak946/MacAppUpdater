@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/tr/hero.png" alt="Genel Bakış sayfasında App Updater penceresi: bekleyen güncellemeler ve sistem durumu" width="900">
+  <img src="docs/images/tr/hero.png" alt="Genel Bakış sayfasında App Updater penceresi: önceliklendirilmiş yapılacaklar listesi ve güncelleme, güvenlik, depolama ve performans kartları" width="900">
 </p>
 
 <p align="center">
@@ -43,13 +43,13 @@ kurmaz. Menü çubuğunda yaşar; ana pencerede temizlik, sistem izleme ve güve
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/tr/updates.png" alt="Biri Güvenlik etiketli, bekleyen güncellemelerin listelendiği Güncellemeler sayfası">
+      <img src="docs/images/tr/updates.png" alt="En üstte aktif olarak istismar edilen bir Chrome güvenlik güncellemesi, kurulmaya hazır liste ve sürüm notlarını gösteren denetçiyle Güncellemeler sayfası">
       <h3>🔄 Güncellemeler</h3>
       App Store, Sparkle, Homebrew, GitHub, Electron ve üretici güncellemeleri tek listede; sürüm notları,
       ilerleme ve tek tıkla geri alma ile. Notlarında güvenlik düzeltmesi veya CVE geçenler en üstte.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/tr/menubar.png" alt="Canlı CPU, bellek, ağ ve bekleyen güncellemelerin olduğu menü çubuğu paneli">
+      <img src="docs/images/tr/menubar.png" alt="Bekleyen güncellemeler ile canlı CPU, bellek ve ağın olduğu menü çubuğu paneli">
       <h3>📍 Menü çubuğundan</h3>
       Bekleyen güncellemeler, canlı CPU, bellek ve ağ, Tümünü Güncelle; hepsi bir tık uzakta. Zamanlanmış
       denetimler, sizin koyduğunuz kurallar içinde güncellemeleri kendisi de kurabilir.
@@ -57,13 +57,13 @@ kurmaz. Menü çubuğunda yaşar; ana pencerede temizlik, sistem izleme ve güve
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/tr/system.png" alt="CPU, bellek, disk ve ağ göstergeleri ve grafikleriyle sistem izleyici">
+      <img src="docs/images/tr/system.png" alt="Sürekli yüksek CPU uyarısı, CPU, bellek ve disk kartları, yük ve ağ grafikleri ve en çok tüketenlerle sistem izleyici">
       <h3>📈 Sistem izleme</h3>
       Çekirdek başına CPU, bellek baskısı, disk, ağ ve pil; ayrıca en çok kaynak tüketen uygulamaların
       24 saatlik geçmişi ve sürekli yüksek CPU kullananlar için uyarı.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/tr/processes.png" alt="CPU, bellek, ağ ve thread sütunlarıyla uygulamaya göre gruplanmış işlemler">
+      <img src="docs/images/tr/processes.png" alt="Port, CPU, bellek, ağ ve thread sütunlarıyla uygulamaya göre gruplanmış işlemler ve seçili uygulama için denetçi">
       <h3>⚙️ İşlemler</h3>
       Uygulamaya göre gruplanmış işlemler; CPU, bellek, ağ ve thread sütunları. Sıralayın, filtreleyin,
       açık portlara bakın, çıkın ya da zorla kapatın.
@@ -71,16 +71,30 @@ kurmaz. Menü çubuğunda yaşar; ana pencerede temizlik, sistem izleme ve güve
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/tr/cleanup.png" alt="Önbellekler, geliştirici dosyaları ve silinmiş uygulamaların kalıntılarıyla Temizlik sayfası">
+      <img src="docs/images/tr/cleanup.png" alt="Seçilen toplam boyut, Xcode Derived Data ve uygulama önbellekleri gibi kategoriler ve denetçiyle Temizlik sayfası">
       <h3>🧹 Temizlik</h3>
       Önbellekler, loglar, Xcode ve simülatör verileri, paket yöneticisi önbellekleri, eski kurulum
       dosyaları, büyük dosyalar ve sildiğiniz uygulamaların kalıntıları. Hepsi Çöp'e gider.
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/tr/insights.png" alt="Uyumluluk ve notarization uyarılarının olduğu İçgörüler sayfası">
+      <img src="docs/images/tr/insights-report.png" alt="Geliştirici değişikliği ve yalnızca Intel uygulamaları gibi önem derecesine göre gruplanmış uyarılar ve denetçiyle İçgörüler sayfası">
       <h3>🔍 İçgörüler</h3>
       En büyük, kullanılmayan ve yalnızca Intel'de çalışan uygulamalar; bozuk imza, notarization eksikliği,
       geliştirici ya da indirme adresi değişikliği ve macOS'unuzda çalışmayacak güncellemeler için uyarılar.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/tr/allapps.png" alt="Yüklü her uygulamayı sürüm, durum ve güncelleme kaynağıyla listeleyen, seçili uygulama için denetçili Uygulamalar sayfası">
+      <h3>🗂️ Uygulamalar</h3>
+      Yüklü her uygulama; sürümü, güncelleme durumu ve kaynağıyla. Güncellemeye ya da sorunlara göre süzün,
+      bir uygulamanın sürüm notlarını ve uyarılarını görün, güncelleyin ya da kalıntılarıyla birlikte kaldırın.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/tr/security.png" alt="Güvenlik duvarının işlem gerektirdiği, önerilerin ve açık korumaların listelendiği Güvenlik sayfası">
+      <h3>🛡️ Güvenlik</h3>
+      FileVault, güvenlik duvarı, Gatekeeper, SIP ve fazlası; önce işlem gerektirenler. Sade açıklamalar ve
+      doğru Sistem Ayarları bölmesini açan bir düğmeyle.
     </td>
   </tr>
 </table>
