@@ -47,8 +47,12 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
         for (index, category) in ordered.enumerated() {
             let found = try await Self.scanOffActor(category, with: scanner)
             let unique = found.filter { seenPaths.insert($0.url.cleanupCanonicalPath).inserted }
-            if let group = Self.makeGroup(category, items: unique) { groups.append(group) }
-            progress(CleanupScanProgress(category: category, fractionCompleted: Double(index + 1) / Double(ordered.count)))
+            let group = Self.makeGroup(category, items: unique)
+            if let group { groups.append(group) }
+            progress(CleanupScanProgress(
+                category: category, fractionCompleted: Double(index + 1) / Double(ordered.count),
+                foundBytes: group?.totalSize ?? 0, foundItems: group?.items.count ?? 0
+            ))
         }
         let report = CleanupScanReport(groups: Self.sortedGroups(groups), scannedAt: now())
         Self.logger.info("Cleanup scan found \(report.totalSize, privacy: .public) bytes in \(groups.count) groups")

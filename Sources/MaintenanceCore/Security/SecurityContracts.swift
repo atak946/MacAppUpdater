@@ -108,6 +108,21 @@ public struct SecurityReport: Sendable, Hashable {
 /// Runs the system health checks.
 public protocol SecurityChecking: Sendable {
     func runChecks() async -> SecurityReport
+    /// Same as `runChecks()`, calling `progress` as each check finishes (in completion order).
+    func runChecks(progress: @escaping @Sendable (SecurityCheckResult) -> Void) async -> SecurityReport
+}
+
+extension SecurityChecking {
+    public func runChecks() async -> SecurityReport {
+        await runChecks(progress: { _ in })
+    }
+
+    /// Checkers without per-check progress report every result once the whole run is done.
+    public func runChecks(progress: @escaping @Sendable (SecurityCheckResult) -> Void) async -> SecurityReport {
+        let report = await runChecks()
+        report.results.forEach(progress)
+        return report
+    }
 }
 
 // MARK: - Privacy permissions

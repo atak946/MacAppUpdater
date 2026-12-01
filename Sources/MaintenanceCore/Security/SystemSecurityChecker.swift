@@ -48,13 +48,16 @@ public struct SystemSecurityChecker: SecurityChecking {
         self.now = now
     }
 
-    public func runChecks() async -> SecurityReport {
+    public func runChecks(progress: @escaping @Sendable (SecurityCheckResult) -> Void) async -> SecurityReport {
         let results = await withTaskGroup(of: SecurityCheckResult.self) { group in
             for kind in SecurityCheckKind.allCases {
                 group.addTask { await check(kind) }
             }
             var collected: [SecurityCheckResult] = []
-            for await result in group { collected.append(result) }
+            for await result in group {
+                progress(result)
+                collected.append(result)
+            }
             return collected
         }
         let order = SecurityCheckKind.allCases

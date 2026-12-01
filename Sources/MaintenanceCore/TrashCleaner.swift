@@ -48,13 +48,21 @@ public struct TrashCleaner: CleanupPerforming {
 
     /// Removes each item independently, collecting failures instead of stopping.
     public func clean(_ items: [CleanupItem]) async -> CleanupResult {
+        await clean(items) { _, _ in }
+    }
+
+    public func clean(
+        _ items: [CleanupItem], progress: @escaping @Sendable (CleanupItem, Bool) -> Void
+    ) async -> CleanupResult {
         var removed: [CleanupItem] = []
         var failed: [CleanupFailure] = []
         for item in items {
             do {
                 try remove(item)
                 removed.append(item)
+                progress(item, true)
             } catch {
+                progress(item, false)
                 Self.logger.error("Cleanup failed for \(item.url.path, privacy: .private): \(error.localizedDescription, privacy: .public)")
                 failed.append(CleanupFailure(item: item, reason: error.localizedDescription))
             }

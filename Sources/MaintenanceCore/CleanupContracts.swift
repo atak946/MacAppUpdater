@@ -105,10 +105,15 @@ public struct CleanupScanProgress: Sendable, Hashable {
     public let category: CleanupCategory
     /// 0...1 over all requested categories.
     public let fractionCompleted: Double
+    /// What the finished category found.
+    public let foundBytes: Int64
+    public let foundItems: Int
 
-    public init(category: CleanupCategory, fractionCompleted: Double) {
+    public init(category: CleanupCategory, fractionCompleted: Double, foundBytes: Int64 = 0, foundItems: Int = 0) {
         self.category = category
         self.fractionCompleted = fractionCompleted
+        self.foundBytes = foundBytes
+        self.foundItems = foundItems
     }
 }
 
@@ -144,4 +149,16 @@ public struct CleanupResult: Sendable, Hashable {
 /// Removes items. Implementations move to the Trash (recoverable) except for the Trash category itself.
 public protocol CleanupPerforming: Sendable {
     func clean(_ items: [CleanupItem]) async -> CleanupResult
+    /// Same as `clean(_:)`, calling `progress` after each item with whether it was removed.
+    func clean(_ items: [CleanupItem], progress: @escaping @Sendable (CleanupItem, Bool) -> Void) async -> CleanupResult
+}
+
+extension CleanupPerforming {
+    /// Cleaners without per-item progress report every item once the whole run is done.
+    public func clean(_ items: [CleanupItem], progress: @escaping @Sendable (CleanupItem, Bool) -> Void) async -> CleanupResult {
+        let result = await clean(items)
+        result.removed.forEach { progress($0, true) }
+        result.failed.forEach { progress($0.item, false) }
+        return result
+    }
 }
