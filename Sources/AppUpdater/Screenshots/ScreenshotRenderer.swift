@@ -36,7 +36,8 @@ enum ScreenshotRenderer {
         defer { stage.environment.cleanUp() }
         await stage.prepare()
         var failures = 0
-        for shot in ScreenshotPlan.shots {
+        let only = ScreenshotMode.onlyShots()
+        for shot in ScreenshotPlan.shots where only?.contains(shot.name) ?? true {
             let url = directory.appendingPathComponent("\(shot.name).png")
             if await !write(shot, stage: stage, to: url) { failures += 1 }
         }
@@ -50,7 +51,7 @@ enum ScreenshotRenderer {
             .defaultAppStorage(stage.environment.defaults)
             // Entrance and list animations would otherwise be caught mid-flight.
             .transaction { $0.disablesAnimations = true }
-        guard let image = await snapshot(of: view, size: shot.size, scrollOffset: shot.scrollOffset),
+        guard let image = await snapshot(of: view, shot: shot),
               let data = PNGQuantizer.pngData(from: image) else {
             report("Could not render \(shot.name)")
             return false
@@ -65,32 +66,60 @@ enum ScreenshotRenderer {
     }
 
     /// An offscreen window hosts the view, so AppKit-backed controls (scroll views, menus, pickers)
-    /// draw for real; `ImageRenderer` would show them as placeholders.
-    private static func snapshot(of view: some View, size: CGSize?, scrollOffset: CGFloat) async -> CGImage? {
+    /// draw for real; `ImageRenderer` would show them as placeholders. Page shots use a titled window
+    /// and capture its frame view, so the traffic lights and the window corners are in the picture.
+    private static func snapshot(of view: some View, shot: ScreenshotPlan.Shot) async -> CGImage? {
         let host = NSHostingView(rootView: view)
-        let fitted = size ?? host.fittingSize
-        let window = NSWindow(
-            contentRect: CGRect(origin: CGPoint(x: -10_000, y: -10_000), size: fitted),
-            styleMask: [.borderless], backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
+        var fitted = shot.size ?? host.fittingSize
+        let window = makeWindow(size: fitted, chrome: shot.hasWindowChrome)
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: fitted)
         window.orderFrontRegardless()
+        // Lets the traffic lights draw in their active (coloured) state.
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: window)
         try? await Task.sleep(for: settleDelay)
-        prepareScrollViews(in: host, offset: scrollOffset)
+        prepareScrollViews(in: host, offset: shot.scrollOffset)
         try? await Task.sleep(for: settleDelay)
         host.layoutSubtreeIfNeeded()
+        if shot.size == nil {
+            // Self-sized shots (the menu bar panel) grow once lazy rows have loaded; measure again.
+            fitted = host.fittingSize
+            window.setContentSize(fitted)
+            host.frame = CGRect(origin: .zero, size: fitted)
+            try? await Task.sleep(for: settleDelay)
+            host.layoutSubtreeIfNeeded()
+        }
         defer { window.close() }
+        let captured: NSView = shot.hasWindowChrome ? (host.superview ?? host) : host
+        captured.layoutSubtreeIfNeeded()
+        guard let image = bitmap(of: captured, size: fitted) else { return nil }
+        return shot.hasWindowChrome ? WindowChromeMask.apply(to: image, isDark: !ScreenshotMode.isLightAppearance()) : image
+    }
+
+    private static func makeWindow(size: CGSize, chrome: Bool) -> NSWindow {
+        let style: NSWindow.StyleMask = chrome
+            ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            : [.borderless]
+        let window = FocusedWindow(
+            contentRect: CGRect(origin: CGPoint(x: -10_000, y: -10_000), size: size),
+            styleMask: style, backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: ScreenshotMode.isLightAppearance() ? .aqua : .darkAqua)
+        if chrome { WindowChrome.configure(window) }
+        return window
+    }
+
+    private static func bitmap(of view: NSView, size: CGSize) -> CGImage? {
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
-            pixelsWide: Int(fitted.width * ScreenshotPlan.scale), pixelsHigh: Int(fitted.height * ScreenshotPlan.scale),
+            pixelsWide: Int(size.width * ScreenshotPlan.scale), pixelsHigh: Int(size.height * ScreenshotPlan.scale),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
         ) else { return nil }
-        rep.size = fitted
-        host.cacheDisplay(in: host.bounds, to: rep)
+        rep.size = size
+        view.cacheDisplay(in: CGRect(origin: .zero, size: size), to: rep)
         return rep.cgImage
     }
 
@@ -122,4 +151,10 @@ enum ScreenshotRenderer {
         logger.notice("\(message, privacy: .public)")
         FileHandle.standardError.write(Data((message + "\n").utf8))
     }
+}
+
+/// Draws as the frontmost window (coloured traffic lights, active vibrancy) without taking focus.
+private final class FocusedWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
 }

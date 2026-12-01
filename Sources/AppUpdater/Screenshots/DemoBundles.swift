@@ -20,6 +20,12 @@ enum DemoBundles {
             try write(app, to: bundle)
             urls[app.bundleID] = bundle
         }
+        let iconOnly = folder.appendingPathComponent("IconOnly", isDirectory: true)
+        for app in DemoIconOnlyApps.apps {
+            let bundle = iconOnly.appendingPathComponent(app.bundleFolderName, isDirectory: true)
+            try write(app, to: bundle)
+            DemoIconOnlyApps.bundleURLs[app.bundleID] = bundle
+        }
         return urls
     }
 

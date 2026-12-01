@@ -23,4 +23,21 @@ enum ScreenshotMode {
         guard !trimmed.isEmpty, !trimmed.hasPrefix("-") else { return nil }
         return URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath, isDirectory: true)
     }
+
+    /// `--appearance light` renders in light mode; dark otherwise (the README shots).
+    static func isLightAppearance(arguments: [String] = CommandLine.arguments) -> Bool {
+        value(after: "--appearance", in: arguments) == "light"
+    }
+
+    /// `--only hero,updates` renders just those shots; nil renders all.
+    static func onlyShots(arguments: [String] = CommandLine.arguments) -> Set<String>? {
+        guard let list = value(after: "--only", in: arguments) else { return nil }
+        return Set(list.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) })
+    }
+
+    private static func value(after flag: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag) else { return nil }
+        let next = arguments.index(after: index)
+        return next < arguments.endIndex ? arguments[next] : nil
+    }
 }
