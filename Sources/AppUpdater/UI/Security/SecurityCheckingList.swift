@@ -151,3 +151,33 @@ struct SecurityFullDiskAccessCard: View {
         ]
     }
 }
+
+/// Full Disk Access is granted, yet macOS keeps the privacy database closed to apps.
+struct SecurityPermissionsUnavailableCard: View {
+    let model: SecurityModel
+
+    private static let privacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.security")
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.l, style: .continuous)
+        HStack(alignment: .top, spacing: 14) {
+            DemoGlyph(symbol: "lock.shield", size: 40, tint: Theme.Palette.textSecondary)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("This version of macOS doesn't share app permissions").font(.system(size: 13.5, weight: .semibold))
+                Text("App Updater has Full Disk Access, but macOS now keeps the privacy database closed to every app. Review permissions in Privacy & Security instead.")
+                    .font(.system(size: 12))
+                    .lineSpacing(2)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .frame(maxWidth: 470, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 3)
+                    .padding(.bottom, 12)
+                Button("Open Privacy & Security…") { model.openSettings(Self.privacyURL) }.buttonStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+        .background(shape.fill(Theme.Palette.card))
+        .overlay(shape.strokeBorder(Theme.Palette.controlLine, lineWidth: 0.5))
+    }
+}

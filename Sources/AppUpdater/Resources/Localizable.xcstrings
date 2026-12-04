@@ -19818,6 +19818,36 @@
           }
         }
       }
+    },
+    "This version of macOS doesn't share app permissions": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu macOS sürümü uygulama izinlerini paylaşmıyor"
+          }
+        }
+      }
+    },
+    "App Updater has Full Disk Access, but macOS now keeps the privacy database closed to every app. Review permissions in Privacy & Security instead.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Updater'ın Tam Disk Erişimi var, ancak macOS gizlilik veritabanını artık hiçbir uygulamaya açmıyor. İzinleri Gizlilik ve Güvenlik'ten inceleyin."
+          }
+        }
+      }
+    },
+    "Open Privacy & Security…": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gizlilik ve Güvenlik'i Aç…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

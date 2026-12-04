@@ -50,6 +50,10 @@ final class SecurityModel {
 
     var score: Int? { report?.score }
     var needsFullDiskAccess: Bool { permissions == .needsFullDiskAccess }
+    /// Access is granted but macOS no longer lets apps read the permissions database.
+    var isPermissionListUnavailable: Bool { permissions == .unavailable }
+    /// No list to count or filter.
+    var hidesPermissionList: Bool { needsFullDiskAccess || isPermissionListUnavailable }
 
     var allPermissions: [PermissionEntry] {
         if case .entries(let entries) = permissions { return entries }

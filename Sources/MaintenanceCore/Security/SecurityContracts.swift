@@ -188,6 +188,8 @@ public enum PermissionAudit: Sendable, Hashable {
     case entries([PermissionEntry])
     /// The user TCC database is unreadable: the app lacks Full Disk Access.
     case needsFullDiskAccess
+    /// Full Disk Access is granted but macOS keeps the database out of reach (macOS 27 and later).
+    case unavailable
 }
 
 /// Reads privacy permissions.

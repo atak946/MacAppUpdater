@@ -15,9 +15,9 @@ struct SecurityPermissionsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             DemoSectionHead(
                 title: String(localized: "App permissions"),
-                count: model.needsFullDiskAccess ? nil : model.allPermissions.count
+                count: model.hidesPermissionList ? nil : model.allPermissions.count
             ) {
-                if !model.needsFullDiskAccess { filterControl }
+                if !model.hidesPermissionList { filterControl }
             }
             Text("Apps you allowed to use your camera, microphone, screen, files or keystrokes. Anything you don't recognize or no longer use can be switched off in Privacy & Security.")
                 .font(.system(size: 12))
@@ -29,6 +29,8 @@ struct SecurityPermissionsSection: View {
                 .padding(.bottom, 10)
             if model.needsFullDiskAccess {
                 SecurityFullDiskAccessCard(model: model)
+            } else if model.isPermissionListUnavailable {
+                SecurityPermissionsUnavailableCard(model: model)
             } else {
                 list
             }

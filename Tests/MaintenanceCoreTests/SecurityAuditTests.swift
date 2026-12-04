@@ -69,9 +69,34 @@ struct SecurityAuditTests {
         let auditor = TCCPermissionAuditor(
             userDatabase: URL(fileURLWithPath: "/nonexistent/TCC.db"),
             systemDatabase: URL(fileURLWithPath: "/nonexistent/TCC2.db"),
-            locator: FakeLocator()
+            locator: FakeLocator(),
+            hasFullDiskAccess: { false }
         )
         #expect(await auditor.audit() == .needsFullDiskAccess)
+    }
+
+    @Test("unreadable database with Full Disk Access granted is reported as unavailable")
+    func databaseUnavailable() async {
+        let auditor = TCCPermissionAuditor(
+            userDatabase: URL(fileURLWithPath: "/nonexistent/TCC.db"),
+            systemDatabase: URL(fileURLWithPath: "/nonexistent/TCC2.db"),
+            locator: FakeLocator(),
+            hasFullDiskAccess: { true }
+        )
+        #expect(await auditor.audit() == .unavailable)
+    }
+
+    @Test("Full Disk Access probe reads real files and folders, ignores missing ones")
+    func fullDiskAccessProbe() throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "probe.db")
+        try Data("x".utf8).write(to: file)
+        let missing = dir.appending(path: "missing")
+
+        #expect(FullDiskAccessProbe.isGranted(candidates: [missing, file]))
+        #expect(FullDiskAccessProbe.isGranted(candidates: [dir]))
+        #expect(!FullDiskAccessProbe.isGranted(candidates: [missing]))
     }
 
     @Test("reads a TCC database, merges Automation rows and flags stale apps")

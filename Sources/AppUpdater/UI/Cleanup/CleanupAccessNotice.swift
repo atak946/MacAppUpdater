@@ -1,4 +1,5 @@
 import AppKit
+import MaintenanceCore
 import SwiftUI
 
 /// Explains the macOS folder prompts a scan triggers (Downloads, Desktop, Documents) and offers
@@ -41,13 +42,9 @@ struct CleanupAccessNotice: View {
     }
 }
 
-/// Full Disk Access detection: the per-user TCC database is only readable with it.
+/// Full Disk Access detection and the settings pane that grants it.
 enum FullDiskAccess {
-    static var isGranted: Bool {
-        let tcc = FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: "Library/Application Support/com.apple.TCC/TCC.db")
-        return FileManager.default.isReadableFile(atPath: tcc.path)
-    }
+    static var isGranted: Bool { FullDiskAccessProbe.isGranted }
 
     static func openSettings() {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") else { return }

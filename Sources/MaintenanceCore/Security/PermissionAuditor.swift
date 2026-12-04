@@ -45,6 +45,7 @@ public struct TCCPermissionAuditor: PermissionAuditing {
     private let userDatabase: URL
     private let systemDatabase: URL
     private let locator: any AppLocating
+    private let hasFullDiskAccess: @Sendable () -> Bool
     private let now: @Sendable () -> Date
 
     public init(
@@ -52,11 +53,13 @@ public struct TCCPermissionAuditor: PermissionAuditing {
             .appending(path: "Library/Application Support/com.apple.TCC/TCC.db"),
         systemDatabase: URL = URL(fileURLWithPath: "/Library/Application Support/com.apple.TCC/TCC.db"),
         locator: any AppLocating = WorkspaceAppLocator(),
+        hasFullDiskAccess: @escaping @Sendable () -> Bool = { FullDiskAccessProbe.isGranted },
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.userDatabase = userDatabase
         self.systemDatabase = systemDatabase
         self.locator = locator
+        self.hasFullDiskAccess = hasFullDiskAccess
         self.now = now
     }
 
@@ -66,7 +69,7 @@ public struct TCCPermissionAuditor: PermissionAuditing {
             records = try TCCDatabaseReader.read(userDatabase)
         } catch {
             Self.logger.notice("User TCC database unreadable: \(String(describing: error), privacy: .public)")
-            return .needsFullDiskAccess
+            return hasFullDiskAccess() ? .unavailable : .needsFullDiskAccess
         }
         // Screen Recording, Accessibility and Full Disk Access live in the system database.
         let systemRecords = (try? TCCDatabaseReader.read(systemDatabase)) ?? []
