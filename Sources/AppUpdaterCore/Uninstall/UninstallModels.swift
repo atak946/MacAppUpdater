@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 /// Who signed the bundle and whether other bundles claim its identifier.
 /// A bundle ID is just an Info.plist string, so a planted look-alike can claim another app's ID.
@@ -102,15 +103,73 @@ public struct WorkspaceRunningAppChecker: RunningAppChecking {
 /// Moves items to the Trash. Never deletes permanently.
 public protocol Trashing: Sendable {
     /// Returns the item's new location in the Trash, if known.
-    func trashItem(at url: URL) throws -> URL?
+    func trashItem(at url: URL) async throws -> URL?
+
+    /// Same for an app bundle; may stop its helpers and ask for an administrator password.
+    func trashAppBundle(at url: URL) async throws -> URL?
+}
+
+extension Trashing {
+    public func trashAppBundle(at url: URL) async throws -> URL? {
+        try await trashItem(at: url)
+    }
 }
 
 public struct FileManagerTrasher: Trashing {
+    private static let logger = Logger(subsystem: "com.macappupdater", category: "Trasher")
+
+    private let shell = AdministratorShell()
+
     public init() {}
 
-    public func trashItem(at url: URL) throws -> URL? {
+    public func trashItem(at url: URL) async throws -> URL? {
         var resulting: NSURL?
         try FileManager.default.trashItem(at: url, resultingItemURL: &resulting)
         return resulting as URL?
+    }
+
+    /// FileManager cannot ask for authorization, so a refusal goes to the Finder, which can and which
+    /// also handles apps with active system extensions. The last resort is moving the bundle as root.
+    public func trashAppBundle(at url: URL) async throws -> URL? {
+        let survivors = await BundleProcesses(bundle: url).stop()
+        guard survivors.isEmpty else { return try await trashAsAdministrator(url, stopping: survivors) }
+        do {
+            return try await trashItem(at: url)
+        } catch {
+            Self.log("FileManager", error)
+        }
+        do {
+            return try await NSWorkspace.shared.recycle([url])[url]
+        } catch where Self.isCancellation(error) {
+            throw error
+        } catch {
+            Self.log("Finder", error)
+        }
+        return try await trashAsAdministrator(url, stopping: [])
+    }
+
+    private func trashAsAdministrator(_ url: URL, stopping pids: [pid_t]) async throws -> URL {
+        let trash = try FileManager.default.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+        let name = url.deletingPathExtension().lastPathComponent
+        // A unique name: the Trash may already hold an older copy.
+        let destination = trash.appendingPathComponent("\(name) \(UUID().uuidString.prefix(8)).\(url.pathExtension)")
+        try await shell.run(
+            AdministratorCommand.kill(pids, in: url) + AdministratorCommand.move(url, to: destination),
+            prompt: String(coreLocalized: "App Updater needs an administrator password to uninstall \(name).")
+        )
+        return destination
+    }
+
+    static func isCancellation(_ error: any Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain, error.code == CocoaError.userCancelled.rawValue { return true }
+        if error.domain == NSOSStatusErrorDomain, error.code == Int(userCanceledErr) { return true }
+        guard let underlying = error.userInfo[NSUnderlyingErrorKey] as? any Error else { return false }
+        return isCancellation(underlying)
+    }
+
+    private static func log(_ step: String, _ error: any Error) {
+        let error = error as NSError
+        logger.notice("\(step, privacy: .public) refused to trash the app: \(error.domain, privacy: .public) \(error.code)")
     }
 }

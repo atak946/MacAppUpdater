@@ -28,6 +28,8 @@ public enum UninstallError: Error, Sendable, Hashable, LocalizedError {
     case skippedBecauseBundleFailed(URL)
     /// FileManager refused to move the item to the Trash.
     case trashFailed(url: URL, message: String)
+    /// The user dismissed the administrator password dialog.
+    case cancelled(URL)
 
     public var errorDescription: String? {
         switch self {
@@ -45,6 +47,8 @@ public enum UninstallError: Error, Sendable, Hashable, LocalizedError {
         case .skippedBecauseBundleFailed(let url):
             String(coreLocalized: "\(url.lastPathComponent) was kept because the app could not be moved to the Trash.")
         case .trashFailed(let url, let message): String(coreLocalized: "Could not move \(url.lastPathComponent) to the Trash: \(message)")
+        case .cancelled(let url):
+            String(coreLocalized: "\(url.lastPathComponent) was kept because the administrator request was cancelled.")
         }
     }
 }

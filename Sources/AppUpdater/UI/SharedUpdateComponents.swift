@@ -86,6 +86,7 @@ func makeUninstallSheet(
         scan: { try await viewModel.uninstallPlan(for: app) },
         uninstall: { plan, selected in try await viewModel.uninstall(plan, selected: selected) },
         quitApp: { try await viewModel.quit(app) },
+        forceQuitApp: { try await viewModel.forceQuit(app) },
         onFinished: { report in
             viewModel.didUninstall(report)
             onFinished(report)

@@ -23,6 +23,7 @@ extension RunningAppTerminating {
 public struct RunningAppTerminator: RunningAppTerminating {
     private static let logger = Logger(subsystem: "com.macappupdater", category: "Terminator")
     private static let pollInterval: Duration = .milliseconds(250)
+    private static let forcedTimeout: Duration = .seconds(3)
 
     private let timeout: Duration
 
@@ -49,6 +50,40 @@ public struct RunningAppTerminator: RunningAppTerminating {
             throw UpdaterError.installFailed("\(bundleIdentifier) did not quit within \(timeout)")
         }
         return true
+    }
+
+    /// Force quits every instance; unsaved changes are lost. Asks for an administrator password
+    /// only if an instance survives, e.g. because it runs as another user.
+    public func forceQuitRunningInstances(of bundleIdentifier: String, appURL: URL) async throws {
+        await Self.requestForcedTermination(of: bundleIdentifier)
+        if await Self.waitForExit(of: bundleIdentifier, timeout: Self.forcedTimeout) { return }
+        let survivors = BundleProcesses(bundle: appURL).running()
+        if !survivors.isEmpty {
+            let name = appURL.deletingPathExtension().lastPathComponent
+            try await AdministratorShell().run(
+                AdministratorCommand.kill(survivors, in: appURL),
+                prompt: String(coreLocalized: "App Updater needs an administrator password to quit \(name).")
+            )
+        }
+        guard await Self.waitForExit(of: bundleIdentifier, timeout: Self.forcedTimeout) else {
+            throw UpdaterError.installFailed("\(bundleIdentifier) could not be force quit")
+        }
+    }
+
+    private static func waitForExit(of bundleIdentifier: String, timeout: Duration) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while clock.now < deadline {
+            if await runningCount(of: bundleIdentifier) == 0 { return true }
+            try? await Task.sleep(for: pollInterval)
+        }
+        return await runningCount(of: bundleIdentifier) == 0
+    }
+
+    @MainActor
+    private static func requestForcedTermination(of bundleIdentifier: String) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+            .forEach { _ = $0.forceTerminate() }
     }
 
     @MainActor

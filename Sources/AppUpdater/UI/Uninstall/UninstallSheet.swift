@@ -14,6 +14,8 @@ struct UninstallSheet: View {
     let uninstall: UninstallAction
     /// Optional: offered when the app is running (e.g. `RunningAppTerminator`).
     var quitApp: (@Sendable () async throws -> Void)?
+    /// Optional: offered after a normal quit did not work.
+    var forceQuitApp: (@Sendable () async throws -> Void)?
     /// Optional: asks up front whether the app is open, so the "Quit" banner shows before trying.
     var checkRunning: (@Sendable () async -> Bool)?
     /// Called once after an uninstall attempt completed (refresh the app list here).
@@ -25,6 +27,9 @@ struct UninstallSheet: View {
     @State private var isConfirming = false
     @State private var errorMessage: String?
     @State private var appIsRunning = false
+    @State private var didQuitFail = false
+    @State private var appManagement = AppManagementPermission.undetermined
+    @State private var isConfirmingForceQuit = false
 
     enum Phase {
         case scanning
@@ -55,6 +60,11 @@ struct UninstallSheet: View {
         .environment(\.isOnBackdrop, false)
         .animation(Theme.Motion.content, value: phaseKey)
         .task { await runScan() }
+        .task { appManagement = AppManagementPermission.current }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // The user may be coming back from System Settings.
+            appManagement = AppManagementPermission.current
+        }
         .task { if let checkRunning { appIsRunning = await checkRunning() } }
         .alert(confirmationTitle, isPresented: $isConfirming) {
             Button("Cancel", role: .cancel) {}
@@ -68,6 +78,19 @@ struct UninstallSheet: View {
 
     @ViewBuilder
     private var banners: some View {
+        if needsAppManagement {
+            UninstallBanner(
+                symbol: "lock.shield",
+                tint: Theme.Palette.warning,
+                title: String(localized: "macOS isn't letting App Updater remove apps. Turn it on under App Management, then try again.")
+            ) {
+                if let url = AppManagementPermission.settingsURL {
+                    Button("Open Settings") { NSWorkspace.shared.open(url) }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 12)
+        }
         if appIsRunning, !isFinished {
             UninstallBanner(
                 symbol: "exclamationmark.triangle",
@@ -75,12 +98,20 @@ struct UninstallSheet: View {
                 message: Text("\(app.name) is open.").fontWeight(.semibold) + Text(verbatim: " ")
                     + Text("Quit it so its files aren't in use.")
             ) {
-                if quitApp != nil {
+                if didQuitFail, forceQuitApp != nil {
+                    Button("Force Quit…") { isConfirmingForceQuit = true }
+                } else if quitApp != nil {
                     Button("Quit \(app.name)") { Task { await quitAndRetry() } }
                 }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
+            .alert("Force quit \(app.name)?", isPresented: $isConfirmingForceQuit) {
+                Button("Cancel", role: .cancel) {}
+                Button("Force Quit", role: .destructive) { Task { await forceQuit() } }
+            } message: {
+                Text("Unsaved changes will be lost.")
+            }
         }
         if let errorMessage {
             UninstallBanner(symbol: "exclamationmark.triangle", tint: Theme.Palette.warning, title: errorMessage) {
@@ -160,6 +191,16 @@ struct UninstallSheet: View {
         return String(localized: "\(CleanupFormat.preciseBytes(report.reclaimedBytes)) moved to the Trash")
     }
 
+    /// Before trying, only a definite refusal is worth a warning; after a failure, anything but a grant is.
+    private var needsAppManagement: Bool {
+        guard case .finished(let report) = phase else { return appManagement == .denied }
+        let didBundleFail = report.failures.contains { failure in
+            if case .trashFailed = failure.error { return failure.url.pathExtension.lowercased() == "app" }
+            return false
+        }
+        return didBundleFail && appManagement != .granted
+    }
+
     private var integrity: BundleIntegrity? {
         activePlan?.integrity
     }
@@ -224,6 +265,7 @@ struct UninstallSheet: View {
         errorMessage = nil
         do {
             let report = try await uninstall(plan, selection)
+            appManagement = AppManagementPermission.current
             phase = .finished(report)
             onFinished(report)
         } catch {
@@ -242,6 +284,19 @@ struct UninstallSheet: View {
         do {
             try await quitApp()
             appIsRunning = false
+            errorMessage = nil
+        } catch {
+            didQuitFail = true
+            errorMessage = String(localized: "\(app.name) didn't quit. You can force it to quit.")
+        }
+    }
+
+    private func forceQuit() async {
+        guard let forceQuitApp else { return }
+        do {
+            try await forceQuitApp()
+            appIsRunning = false
+            didQuitFail = false
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription

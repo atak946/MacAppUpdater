@@ -19848,6 +19848,26 @@
           }
         }
       }
+    },
+    "%@ didn't quit. You can force it to quit.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ kapanmadı. Zorla kapatabilirsiniz."
+          }
+        }
+      }
+    },
+    "macOS isn't letting App Updater remove apps. Turn it on under App Management, then try again.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS, App Updater'ın uygulama kaldırmasına izin vermiyor. Uygulama Yönetimi bölümünden izni açıp yeniden deneyin."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -100,7 +100,7 @@ public struct AppUninstaller: Sendable {
         let chosen = plan.items.filter { selectedPaths.contains($0.url.path) }
 
         let work = self
-        let outcome = await Task.detached(priority: .userInitiated) { work.trash(chosen, plan: plan) }.value
+        let outcome = await Task.detached(priority: .userInitiated) { await work.trash(chosen, plan: plan) }.value
         return UninstallReport(app: plan.app, trashed: outcome.trashed, failures: foreign + outcome.failures)
     }
 
@@ -111,7 +111,7 @@ public struct AppUninstaller: Sendable {
         var failures: [UninstallReport.Failure] = []
     }
 
-    private func trash(_ items: [LeftoverItem], plan: UninstallPlan) -> Outcome {
+    private func trash(_ items: [LeftoverItem], plan: UninstallPlan) async -> Outcome {
         var outcome = Outcome()
         var bundleFailed = false
         for item in items.sorted(by: { ($0.kind == .appBundle ? 0 : 1) < ($1.kind == .appBundle ? 0 : 1) }) {
@@ -119,7 +119,7 @@ public struct AppUninstaller: Sendable {
                 outcome.failures.append(.init(url: item.url, error: .skippedBecauseBundleFailed(item.url)))
                 continue
             }
-            switch trashOne(item, plan: plan) {
+            switch await trashOne(item, plan: plan) {
             case .success(let trashed):
                 outcome.trashed.append(trashed)
             case .failure(let error):
@@ -130,15 +130,21 @@ public struct AppUninstaller: Sendable {
         return outcome
     }
 
-    private func trashOne(_ item: LeftoverItem, plan: UninstallPlan) -> Result<UninstallReport.Trashed, UninstallError> {
+    private func trashOne(
+        _ item: LeftoverItem, plan: UninstallPlan
+    ) async -> Result<UninstallReport.Trashed, UninstallError> {
         do throws(UninstallError) {
             let verified = try revalidate(item, plan: plan)
             do {
-                let trashURL = try trasher.trashItem(at: verified.url)
+                let trashURL = verified.kind == .appBundle
+                    ? try await trasher.trashAppBundle(at: verified.url)
+                    : try await trasher.trashItem(at: verified.url)
                 Self.logger.info(
                     "Trashed \(verified.url.lastPathComponent, privacy: .public) (\(verified.url.path, privacy: .private))"
                 )
                 return .success(.init(item: verified, trashURL: trashURL))
+            } catch where FileManagerTrasher.isCancellation(error) {
+                throw .cancelled(verified.url)
             } catch {
                 Self.logger.error(
                     """

@@ -1250,6 +1250,36 @@
           }
         }
       }
+    },
+    "App Updater needs an administrator password to uninstall %@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Updater, %@ uygulamasını kaldırmak için yönetici parolası istiyor."
+          }
+        }
+      }
+    },
+    "App Updater needs an administrator password to quit %@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Updater, %@ uygulamasını kapatmak için yönetici parolası istiyor."
+          }
+        }
+      }
+    },
+    "%@ was kept because the administrator request was cancelled.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yönetici isteği iptal edildiği için %@ kaldırılmadı."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

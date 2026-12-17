@@ -68,6 +68,10 @@ extension UpdatesViewModel {
         try await RunningAppTerminator().terminateRunningInstances(of: app.bundleIdentifier)
     }
 
+    func forceQuit(_ app: InstalledApp) async throws {
+        try await RunningAppTerminator().forceQuitRunningInstances(of: app.bundleIdentifier, appURL: app.url)
+    }
+
     /// Called after the uninstall sheet finished; rescans so the removed app disappears.
     func didUninstall(_ report: UninstallReport) {
         guard report.removedAppBundle else { return }
