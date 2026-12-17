@@ -39,7 +39,7 @@ require_env() {
   NOTARY_PROFILE  notarytool keychain profile (see: xcrun notarytool store-credentials --help)
   VERSION         marketing version, e.g. 1.2.0"
     fi
-    security find-identity -v -p codesigning | grep -Fq "$SIGN_IDENTITY" \
+    grep -Fq "$SIGN_IDENTITY" <<<"$(security find-identity -v -p codesigning)" \
         || fail "signing identity not found in keychain: $SIGN_IDENTITY"
 }
 
