@@ -62,7 +62,7 @@ public struct AppUninstaller: Sendable {
                 sizeInBytes: LeftoverScanner.size(of: app.url),
                 confidence: .exact
             )
-            return (bundle, scanner.scan(bundleIdentifier: app.bundleIdentifier, appName: app.name))
+            return (bundle, scanner.scan(bundleIdentifier: app.bundleIdentifier, appName: app.name, appURL: app.url))
         }.value
         return UninstallPlan(app: app, bundle: bundle, leftovers: leftovers, integrity: await integrity)
     }
@@ -113,55 +113,77 @@ public struct AppUninstaller: Sendable {
 
     private func trash(_ items: [LeftoverItem], plan: UninstallPlan) async -> Outcome {
         var outcome = Outcome()
-        var bundleFailed = false
-        for item in items.sorted(by: { ($0.kind == .appBundle ? 0 : 1) < ($1.kind == .appBundle ? 0 : 1) }) {
-            if bundleFailed {
-                outcome.failures.append(.init(url: item.url, error: .skippedBecauseBundleFailed(item.url)))
-                continue
-            }
-            switch await trashOne(item, plan: plan) {
+        if let bundle = items.first(where: { $0.kind == .appBundle }) {
+            switch await trashBundle(bundle, plan: plan) {
             case .success(let trashed):
                 outcome.trashed.append(trashed)
             case .failure(let error):
+                // Keep the user's data while the app remains.
+                outcome.failures.append(.init(url: bundle.url, error: error))
+                outcome.failures += items.filter { $0.kind != .appBundle }.map {
+                    .init(url: $0.url, error: .skippedBecauseBundleFailed($0.url))
+                }
+                return outcome
+            }
+        }
+        var verified: [LeftoverItem] = []
+        for item in items where item.kind != .appBundle {
+            do throws(UninstallError) {
+                verified.append(try revalidate(item, plan: plan))
+            } catch {
                 outcome.failures.append(.init(url: item.url, error: error))
-                bundleFailed = item.kind == .appBundle
+            }
+        }
+        guard !verified.isEmpty else { return outcome }
+        // One batch, so root-owned leftovers (system launchd jobs) cost a single password prompt.
+        let results = await trasher.trashItems(at: verified.map(\.url))
+        for item in verified {
+            switch Self.report(item, results[item.url] ?? .failure(CocoaError(.fileNoSuchFile))) {
+            case .success(let trashed): outcome.trashed.append(trashed)
+            case .failure(let error): outcome.failures.append(.init(url: item.url, error: error))
             }
         }
         return outcome
     }
 
-    private func trashOne(
+    private func trashBundle(
         _ item: LeftoverItem, plan: UninstallPlan
     ) async -> Result<UninstallReport.Trashed, UninstallError> {
         do throws(UninstallError) {
             let verified = try revalidate(item, plan: plan)
-            do {
-                let trashURL = verified.kind == .appBundle
-                    ? try await trasher.trashAppBundle(at: verified.url)
-                    : try await trasher.trashItem(at: verified.url)
-                Self.logger.info(
-                    "Trashed \(verified.url.lastPathComponent, privacy: .public) (\(verified.url.path, privacy: .private))"
-                )
-                return .success(.init(item: verified, trashURL: trashURL))
-            } catch where FileManagerTrasher.isCancellation(error) {
-                throw .cancelled(verified.url)
-            } catch {
-                Self.logger.error(
-                    """
-                    Trash failed for \(verified.url.lastPathComponent, privacy: .public) \
-                    (\(verified.url.path, privacy: .private)): \(error.localizedDescription, privacy: .private)
-                    """
-                )
-                throw .trashFailed(url: verified.url, message: error.localizedDescription)
-            }
+            let result: Result<URL?, any Error>
+            do { result = .success(try await trasher.trashAppBundle(at: verified.url)) } catch { result = .failure(error) }
+            return Self.report(verified, result)
         } catch {
             return .failure(error)
         }
     }
 
+    private static func report(
+        _ item: LeftoverItem, _ result: Result<URL?, any Error>
+    ) -> Result<UninstallReport.Trashed, UninstallError> {
+        switch result {
+        case .success(let trashURL):
+            logger.info("Trashed \(item.url.lastPathComponent, privacy: .public) (\(item.url.path, privacy: .private))")
+            return .success(.init(item: item, trashURL: trashURL))
+        case .failure(let error) where FileManagerTrasher.isCancellation(error):
+            return .failure(.cancelled(item.url))
+        case .failure(let error):
+            logger.error(
+                """
+                Trash failed for \(item.url.lastPathComponent, privacy: .public) \
+                (\(item.url.path, privacy: .private)): \(error.localizedDescription, privacy: .private)
+                """
+            )
+            return .failure(.trashFailed(url: item.url, message: error.localizedDescription))
+        }
+    }
+
     private func revalidate(_ item: LeftoverItem, plan: UninstallPlan) throws(UninstallError) -> LeftoverItem {
         guard item.kind == .appBundle else {
-            return try scanner.validate(item.url, bundleIdentifier: plan.app.bundleIdentifier, appName: plan.app.name)
+            return try scanner.validate(
+                item.url, bundleIdentifier: plan.app.bundleIdentifier, appName: plan.app.name, appURL: plan.app.url
+            )
         }
         return try revalidateBundle(item, app: plan.app)
     }

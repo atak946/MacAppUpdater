@@ -107,11 +107,22 @@ public protocol Trashing: Sendable {
 
     /// Same for an app bundle; may stop its helpers and ask for an administrator password.
     func trashAppBundle(at url: URL) async throws -> URL?
+
+    /// Trashes several items, asking for an administrator password at most once. One result per URL.
+    func trashItems(at urls: [URL]) async -> [URL: Result<URL?, any Error>]
 }
 
 extension Trashing {
     public func trashAppBundle(at url: URL) async throws -> URL? {
         try await trashItem(at: url)
+    }
+
+    public func trashItems(at urls: [URL]) async -> [URL: Result<URL?, any Error>] {
+        var results: [URL: Result<URL?, any Error>] = [:]
+        for url in urls {
+            do { results[url] = .success(try await trashItem(at: url)) } catch { results[url] = .failure(error) }
+        }
+        return results
     }
 }
 
@@ -119,13 +130,89 @@ public struct FileManagerTrasher: Trashing {
     private static let logger = Logger(subsystem: "com.macappupdater", category: "Trasher")
 
     private let shell = AdministratorShell()
+    private let launchctl: any CommandRunner = ProcessCommandRunner()
 
     public init() {}
 
+    /// Unloads a launchd job first, so it stops running. When the item belongs to root (system launchd
+    /// jobs, root-owned caches), the standard administrator password dialog moves it instead.
     public func trashItem(at url: URL) async throws -> URL? {
-        var resulting: NSURL?
-        try FileManager.default.trashItem(at: url, resultingItemURL: &resulting)
-        return resulting as URL?
+        guard let result = await trashItems(at: [url])[url] else { throw CocoaError(.fileNoSuchFile) }
+        return try result.get()
+    }
+
+    /// Each item goes to the Trash as the user; the ones only root may move follow after one password prompt.
+    public func trashItems(at urls: [URL]) async -> [URL: Result<URL?, any Error>] {
+        var results: [URL: Result<URL?, any Error>] = [:]
+        var denied: [URL] = []
+        for url in urls {
+            if let job = LaunchdJobLocation(plist: url), !job.isSystemDomain {
+                _ = try? await launchctl.run("/bin/launchctl", arguments: ["bootout", job.domain, job.plist.path])
+            }
+            do {
+                var resulting: NSURL?
+                try FileManager.default.trashItem(at: url, resultingItemURL: &resulting)
+                results[url] = .success(resulting as URL?)
+            } catch where Self.isPermissionDenied(error) {
+                Self.log("FileManager", error)
+                denied.append(url)
+            } catch {
+                results[url] = .failure(error)
+            }
+        }
+        guard !denied.isEmpty else { return results }
+        return results.merging(await trashAsAdministrator(denied)) { _, administrator in administrator }
+    }
+
+    /// Unloads and moves every item in one root shell; each item is then checked on disk, because one
+    /// failed move must not hide the others.
+    private func trashAsAdministrator(_ urls: [URL]) async -> [URL: Result<URL?, any Error>] {
+        let trash: URL
+        do {
+            trash = try FileManager.default.url(for: .trashDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+        } catch {
+            return Dictionary(uniqueKeysWithValues: urls.map { ($0, .failure(error)) })
+        }
+        let moves = urls.map { (source: $0, destination: Self.uniqueDestination(for: $0, in: trash)) }
+        let command = moves.map { move in
+            let unload = LaunchdJobLocation(plist: move.source).map(AdministratorCommand.bootout) ?? ""
+            return "\(unload)\(AdministratorCommand.moveItem(move.source, to: move.destination, owner: getuid())); "
+        }.joined() + "true"
+        let prompt = urls.count == 1
+            ? String(coreLocalized: "App Updater needs an administrator password to move \(urls[0].lastPathComponent) to the Trash.")
+            : String(coreLocalized: "App Updater needs an administrator password to move \(urls.count) items to the Trash.")
+        do {
+            try await shell.run(command, prompt: prompt)
+        } catch {
+            return Dictionary(uniqueKeysWithValues: urls.map { ($0, .failure(error)) })
+        }
+        let fileManager = FileManager.default
+        return Dictionary(uniqueKeysWithValues: moves.map { move in
+            let moved = !fileManager.fileExists(atPath: move.source.path) && fileManager.fileExists(atPath: move.destination.path)
+            let result: Result<URL?, any Error> = moved
+                ? .success(move.destination)
+                : .failure(CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: move.source.path]))
+            return (move.source, result)
+        })
+    }
+
+    /// The Trash may already hold an item with the same name.
+    private static func uniqueDestination(for url: URL, in trash: URL) -> URL {
+        let ext = url.pathExtension
+        let base = "\(url.deletingPathExtension().lastPathComponent) \(UUID().uuidString.prefix(8))"
+        return trash.appendingPathComponent(ext.isEmpty ? base : "\(base).\(ext)")
+    }
+
+    /// The folder or item is not writable by the user: only an administrator can move it.
+    static func isPermissionDenied(_ error: any Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain,
+           [CocoaError.fileWriteNoPermission.rawValue, CocoaError.fileReadNoPermission.rawValue].contains(error.code) {
+            return true
+        }
+        if error.domain == NSPOSIXErrorDomain, [Int(EACCES), Int(EPERM)].contains(error.code) { return true }
+        guard let underlying = error.userInfo[NSUnderlyingErrorKey] as? any Error else { return false }
+        return isPermissionDenied(underlying)
     }
 
     /// FileManager cannot ask for authorization, so a refusal goes to the Finder, which can and which
@@ -160,7 +247,7 @@ public struct FileManagerTrasher: Trashing {
         return destination
     }
 
-    static func isCancellation(_ error: any Error) -> Bool {
+    public static func isCancellation(_ error: any Error) -> Bool {
         let error = error as NSError
         if error.domain == NSCocoaErrorDomain, error.code == CocoaError.userCancelled.rawValue { return true }
         if error.domain == NSOSStatusErrorDomain, error.code == Int(userCanceledErr) { return true }
@@ -170,6 +257,6 @@ public struct FileManagerTrasher: Trashing {
 
     private static func log(_ step: String, _ error: any Error) {
         let error = error as NSError
-        logger.notice("\(step, privacy: .public) refused to trash the app: \(error.domain, privacy: .public) \(error.code)")
+        logger.notice("\(step, privacy: .public) refused to trash the item: \(error.domain, privacy: .public) \(error.code)")
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import AppUpdaterCore
 import Foundation
 import MaintenanceCore
 import Observation
@@ -96,14 +97,17 @@ final class StartupModel {
         }
     }
 
-    /// Moves the job's plist to the Trash (Finder asks for a password when the folder needs one), then rescans.
+    /// Unloads the job and moves its plist to the Trash (asking for an administrator password when the
+    /// plist belongs to root), then rescans.
     func remove(_ item: StartupItem) async {
         guard item.isControllable, !pendingIDs.contains(item.id) else { return }
         pendingIDs.insert(item.id)
         defer { pendingIDs.remove(item.id) }
         do {
-            try await Self.moveToTrash(item.plistURL)
+            _ = try await FileManagerTrasher().trashItem(at: item.plistURL)
             logger.info("Moved \(item.label, privacy: .public) to the Trash")
+        } catch where FileManagerTrasher.isCancellation(error) {
+            return
         } catch {
             logger.error("Removing \(item.label, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             actionError = StartupActionFailure(
@@ -112,14 +116,6 @@ final class StartupModel {
             return
         }
         await refresh()
-    }
-
-    private nonisolated static func moveToTrash(_ url: URL) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-            NSWorkspace.shared.recycle([url]) { @Sendable _, error in
-                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
-            }
-        }
     }
 
     func isPending(_ item: StartupItem) -> Bool { pendingIDs.contains(item.id) }

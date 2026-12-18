@@ -20,6 +20,21 @@ enum AdministratorCommand {
             + "&& [ ! -e \(to) ] && /bin/mv \(from) \(to)"
     }
 
+    /// Moves a file or folder to `destination` and hands it to `owner`, so the user can empty the Trash
+    /// without another password. Refuses symbolic links and never overwrites.
+    static func moveItem(_ source: URL, to destination: URL, owner: uid_t) -> String {
+        let from = quoted(source.path)
+        let to = quoted(destination.path)
+        let folder = quoted(destination.deletingLastPathComponent().path)
+        return "[ -e \(from) ] && [ ! -L \(from) ] && [ -d \(folder) ] && [ ! -L \(folder) ] "
+            + "&& [ ! -e \(to) ] && /bin/mv \(from) \(to) && /usr/sbin/chown -R -P \(owner) \(to)"
+    }
+
+    /// Unloads the launchd job defined by `job`; a job that isn't loaded is not an error.
+    static func bootout(_ job: LaunchdJobLocation) -> String {
+        "(/bin/launchctl bootout \(quoted(job.domain)) \(quoted(job.plist.path)) >/dev/null 2>&1 || true); "
+    }
+
     static func appleScript(for command: String, prompt: String) -> String {
         "do shell script \(literal(command)) with prompt \(literal(prompt)) with administrator privileges"
     }
