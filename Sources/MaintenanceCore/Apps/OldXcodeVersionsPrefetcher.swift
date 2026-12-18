@@ -96,7 +96,14 @@ public enum XcodeSelection {
             return nil
         }
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        // Poll instead of `waitUntilExit()`, which can miss the exit on a worker thread and block forever.
+        let deadline = Date().addingTimeInterval(5)
+        while process.isRunning, Date() < deadline { usleep(10_000) }
+        guard !process.isRunning else {
+            process.terminate()
+            logger.notice("xcode-select -p did not exit in time")
+            return nil
+        }
         guard process.terminationStatus == 0 else {
             logger.notice("xcode-select -p exited with \(process.terminationStatus)")
             return nil

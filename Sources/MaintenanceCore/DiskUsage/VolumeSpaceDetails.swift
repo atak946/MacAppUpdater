@@ -46,40 +46,18 @@ enum LocalSnapshotCounter {
     private static let tmutil = URL(fileURLWithPath: "/usr/bin/tmutil")
     private static let timeout: TimeInterval = 5
 
-    /// Wraps the non-Sendable `Process` so the timeout closure can reach it.
-    private final class ProcessBox: @unchecked Sendable {
-        let process = Process()
-    }
-
     /// Nil when `tmutil` is missing, fails, times out, or prints nothing recognizable.
     static func count(volume: String) async -> Int? {
-        let box = ProcessBox()
-        let pipe = Pipe()
-        box.process.executableURL = tmutil
-        box.process.arguments = ["listlocalsnapshots", volume]
-        box.process.standardOutput = pipe
-        box.process.standardError = FileHandle.nullDevice
         do {
-            try box.process.run()
+            let result = try await HomebrewProcessRunner().run(
+                brewPath: tmutil.path, arguments: ["listlocalsnapshots", volume], timeout: .seconds(Int64(timeout))
+            )
+            guard result.status == 0 else { return nil }
+            return parse(result.output)
         } catch {
-            logger.error("tmutil failed to start: \(error.localizedDescription, privacy: .public)")
+            logger.error("tmutil listlocalsnapshots failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-            guard box.process.isRunning else { return }
-            logger.warning("tmutil timed out; terminating")
-            box.process.terminate()
-        }
-        let handle = pipe.fileHandleForReading
-        let output: (String, Int32) = await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                let data = handle.readDataToEndOfFile()
-                box.process.waitUntilExit()
-                continuation.resume(returning: (String(decoding: data, as: UTF8.self), box.process.terminationStatus))
-            }
-        }
-        guard output.1 == 0 else { return nil }
-        return parse(output.0)
     }
 
     /// "Snapshots for disk /:" followed by one `com.apple.TimeMachine.<date>.local` line per snapshot.

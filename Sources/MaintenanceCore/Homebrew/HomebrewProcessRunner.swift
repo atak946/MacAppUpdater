@@ -121,32 +121,37 @@ private final class RunningBrew: @unchecked Sendable {
 
     var stopReason: StopReason? { reason.withLock { $0 } }
 
-    /// Starts the process and waits for it on a background queue (blocking reads stay off the cooperative pool).
+    /// How long to wait for the output pipe to close after the process exits. A helper that `brew`
+    /// left running can keep the pipe open; the output read so far is enough then.
+    private static let outputDrainTimeout: DispatchTimeInterval = .seconds(2)
+
+    /// Starts the process and resumes when it exits. Exit is observed through `terminationHandler`
+    /// (`waitUntilExit()` on a dispatch worker thread can miss the exit and block forever), and the
+    /// pipe is drained as data arrives so a chatty `brew` can never fill it and stall.
     func start(timeout: Duration) async throws -> HomebrewCommandOutput {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
-        do {
-            try process.run()
-        } catch {
-            throw HomebrewCleanupError.failedToStart(error.localizedDescription)
-        }
-        try? pipe.fileHandleForWriting.close()
-        if stopReason != nil { process.terminate() }
-        scheduleTimeout(timeout)
-        let reader = pipe.fileHandleForReading
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                continuation.resume(returning: self.waitForExit(reading: reader))
+        let output = PipeCollector(reading: pipe.fileHandleForReading)
+        return try await withCheckedThrowingContinuation { continuation in
+            process.terminationHandler = { finished in
+                DispatchQueue.global(qos: .utility).async {
+                    let text = output.finish(waitingUpTo: Self.outputDrainTimeout)
+                    continuation.resume(returning: HomebrewCommandOutput(status: finished.terminationStatus, output: text))
+                }
             }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                output.cancel()
+                continuation.resume(throwing: HomebrewCleanupError.failedToStart(error.localizedDescription))
+                return
+            }
+            try? pipe.fileHandleForWriting.close()
+            if stopReason != nil { process.terminate() }
+            scheduleTimeout(timeout)
         }
-    }
-
-    /// Blocks until EOF and exit; the pipe is drained first so a chatty `brew` cannot fill it and stall.
-    private func waitForExit(reading reader: FileHandle) -> HomebrewCommandOutput {
-        let data = reader.readDataToEndOfFile()
-        process.waitUntilExit()
-        return HomebrewCommandOutput(status: process.terminationStatus, output: String(decoding: data, as: UTF8.self))
     }
 
     /// Records why the run stopped (first reason wins) and terminates a running process.
@@ -166,5 +171,36 @@ private final class RunningBrew: @unchecked Sendable {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds) { [weak self] in
             self?.terminate(reason: .timedOut)
         }
+    }
+}
+
+/// Collects a pipe's output as it arrives and reports when the write end has closed.
+private final class PipeCollector: @unchecked Sendable {
+    private let reader: FileHandle
+    private let data = OSAllocatedUnfairLock(initialState: Data())
+    private let closed = DispatchSemaphore(value: 0)
+
+    init(reading reader: FileHandle) {
+        self.reader = reader
+        reader.readabilityHandler = { [data, closed] handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                closed.signal()
+            } else {
+                data.withLock { $0.append(chunk) }
+            }
+        }
+    }
+
+    /// Waits for end of file (at most `timeout`), stops reading and returns everything read.
+    func finish(waitingUpTo timeout: DispatchTimeInterval) -> String {
+        _ = closed.wait(timeout: .now() + timeout)
+        reader.readabilityHandler = nil
+        return String(decoding: data.withLock { $0 }, as: UTF8.self)
+    }
+
+    func cancel() {
+        reader.readabilityHandler = nil
     }
 }
