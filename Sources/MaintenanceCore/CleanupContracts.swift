@@ -31,12 +31,53 @@ public enum CleanupCategory: String, CaseIterable, Sendable, Codable, Hashable {
     case updateBackups
     /// Old Claude Code builds, the Cowork VM image and Claude desktop caches (only listed, never auto-selected).
     case claudeLeftovers
+    /// Rebuildable build output of developer projects: `node_modules`, `.build`, Cargo `target`,
+    /// .NET `bin`/`obj` (only listed, never auto-selected).
+    case projectArtifacts
+    /// Downloaded local AI models: Hugging Face, Ollama, LM Studio (only listed, never auto-selected).
+    case aiModels
+    /// Caches apps keep under `~/Library/Application Support` (Electron `Cache`, `Code Cache`, `GPUCache`...).
+    case appDataCaches
+    /// Outdated Homebrew formula and cask versions that `brew cleanup` removes.
+    case homebrewOldVersions
+    /// Old simulator runtimes and unavailable simulator devices, removed with `simctl` (permanent).
+    case simulators
+    /// Rust toolchains other than the default one, removed with `rustup toolchain uninstall` (permanent).
+    case rustToolchains
+    /// Unused Docker images and build cache, removed with `docker` prune commands; never volumes (permanent).
+    case dockerData
+    /// Time Machine local snapshots, removed with `tmutil` (permanent).
+    case localSnapshots
+    /// Apps not opened for a long time, removed with their leftovers like an uninstall.
+    case unusedApps
+    /// Extra Xcode copies in /Applications other than the selected one.
+    case oldXcodeVersions
+    /// Old Android SDK platforms, system images, build tools and emulators.
+    case androidSDK
+    /// iPhone and iPad backups made by Finder.
+    case deviceBackups
+    /// Attachments saved by Mail and Messages.
+    case messageAttachments
+    /// iPhone and iPad software update files (`.ipsw`).
+    case deviceFirmware
+    /// Superseded VS Code-family extension versions and old JetBrains IDE folders.
+    case editorLeftovers
+    /// Unfinished browser downloads in Downloads.
+    case partialDownloads
+    /// Login items (LaunchAgents) whose program no longer exists.
+    case brokenLaunchAgents
+    /// Extra copies of identical files; one copy of each group is always kept.
+    case duplicates
 
     /// Whether the category's items start out selected after a scan. Risky ones are opt-in.
     public var isSelectedByDefault: Bool {
         switch self {
-        case .userCaches, .logs, .xcodeDerivedData, .simulatorCaches, .packageManagerCaches, .trash: true
-        case .xcodeArchives, .deviceSupport, .oldInstallers, .largeOldFiles, .removedAppLeftovers, .updateBackups, .claudeLeftovers: false
+        case .userCaches, .logs, .xcodeDerivedData, .simulatorCaches, .packageManagerCaches, .trash,
+             .appDataCaches, .homebrewOldVersions, .deviceFirmware, .editorLeftovers, .partialDownloads: true
+        case .xcodeArchives, .deviceSupport, .oldInstallers, .largeOldFiles, .removedAppLeftovers, .updateBackups, .claudeLeftovers,
+             .projectArtifacts, .aiModels, .simulators, .rustToolchains, .dockerData, .localSnapshots,
+             .unusedApps, .oldXcodeVersions, .androidSDK, .deviceBackups, .messageAttachments,
+             .brokenLaunchAgents, .duplicates: false
         }
     }
 }
@@ -138,12 +179,21 @@ public struct CleanupFailure: Sendable, Hashable {
 public struct CleanupResult: Sendable, Hashable {
     public let removed: [CleanupItem]
     public let failed: [CleanupFailure]
+    /// Where each item moved to the Trash now lives, keyed by `CleanupItem.id`; used to put items back.
+    public let trashedLocations: [CleanupItem.ID: URL]
     public var reclaimedBytes: Int64 { removed.reduce(0) { $0 + $1.sizeInBytes } }
 
-    public init(removed: [CleanupItem], failed: [CleanupFailure]) {
+    public init(removed: [CleanupItem], failed: [CleanupFailure], trashedLocations: [CleanupItem.ID: URL] = [:]) {
         self.removed = removed
         self.failed = failed
+        self.trashedLocations = trashedLocations
     }
+}
+
+/// Finds a category's items asynchronously before the synchronous per-category scan (for items that
+/// need a command such as `simctl`, `docker` or Spotlight). Throwing skips only that category.
+public protocol CleanupPrefetching: Sendable {
+    func items() async throws -> [CleanupItem]
 }
 
 /// Removes items. Implementations move to the Trash (recoverable) except for the Trash category itself.

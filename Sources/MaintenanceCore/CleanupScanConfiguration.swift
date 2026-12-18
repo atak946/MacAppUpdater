@@ -21,6 +21,8 @@ public struct CleanupScanConfiguration: Sendable, Hashable {
     public var largeFileMinimumSize: Int64
     /// A large file must not have been opened for at least this long.
     public var largeFileMinimumIdleAge: TimeInterval
+    /// A project whose files have not changed for this long is idle; its build output is offered.
+    public var projectArtifactMinimumIdleAge: TimeInterval
 
     // MARK: Limits
 
@@ -28,6 +30,10 @@ public struct CleanupScanConfiguration: Sendable, Hashable {
     public var largeFileMaximumDepth: Int
     /// Maximum number of entries visited while looking for large files.
     public var largeFileMaximumVisitedEntries: Int
+    /// Maximum folder depth below home explored for project build output.
+    public var projectArtifactMaximumDepth: Int
+    /// Maximum number of entries visited while looking for project build output.
+    public var projectArtifactMaximumVisitedEntries: Int
 
     /// Creates a configuration; every parameter has the production default.
     public init(
@@ -37,8 +43,14 @@ public struct CleanupScanConfiguration: Sendable, Hashable {
         largeFileMinimumSize: Int64 = 500 * megabyte,
         largeFileMinimumIdleAge: TimeInterval = 180 * day,
         largeFileMaximumDepth: Int = 12,
-        largeFileMaximumVisitedEntries: Int = 250_000
+        largeFileMaximumVisitedEntries: Int = 250_000,
+        projectArtifactMinimumIdleAge: TimeInterval = 30 * day,
+        projectArtifactMaximumDepth: Int = 8,
+        projectArtifactMaximumVisitedEntries: Int = 200_000
     ) {
+        self.projectArtifactMinimumIdleAge = projectArtifactMinimumIdleAge
+        self.projectArtifactMaximumDepth = projectArtifactMaximumDepth
+        self.projectArtifactMaximumVisitedEntries = projectArtifactMaximumVisitedEntries
         self.minimumCacheSize = minimumCacheSize
         self.diagnosticReportMinimumAge = diagnosticReportMinimumAge
         self.installerMinimumAge = installerMinimumAge

@@ -20,7 +20,27 @@ struct CleanupLocations: Sendable {
         PackageManagerCache(relativePath: "Library/Caches/CocoaPods", displayName: "CocoaPods cache"),
         PackageManagerCache(relativePath: "Library/Caches/org.swift.swiftpm", displayName: "SwiftPM cache"),
         PackageManagerCache(relativePath: "Library/Caches/Homebrew", displayName: "Homebrew downloads"),
+        // Only download caches: never `~/.cargo/bin`, credentials or config files.
+        PackageManagerCache(relativePath: ".cargo/registry", displayName: "Cargo registry"),
+        PackageManagerCache(relativePath: ".cargo/git", displayName: "Cargo git checkouts"),
+        PackageManagerCache(relativePath: "Library/Caches/Mozilla.sccache", displayName: "sccache"),
+        PackageManagerCache(relativePath: "go/pkg/mod", displayName: "Go modules"),
+        PackageManagerCache(relativePath: "Library/Caches/go-build", displayName: "Go build cache"),
+        PackageManagerCache(relativePath: "Library/Caches/pip", displayName: "pip cache"),
+        PackageManagerCache(relativePath: ".cache/uv", displayName: "uv cache"),
+        PackageManagerCache(relativePath: "Library/Caches/pypoetry", displayName: "Poetry cache"),
+        PackageManagerCache(relativePath: ".pub-cache", displayName: "Dart pub cache"),
+        PackageManagerCache(relativePath: "Library/Caches/ms-playwright", displayName: "Playwright browsers"),
     ]
+
+    // MARK: AI models
+
+    /// Hugging Face hub cache: `models--<org>--<name>` and `datasets--<org>--<name>` folders.
+    static let huggingFaceHub = ".cache/huggingface/hub"
+    /// Ollama's model store; blobs are shared between models, so it is reported as a whole.
+    static let ollamaModels = ".ollama/models"
+    /// LM Studio model folders (`<publisher>/<model>`), current and legacy locations.
+    static let lmStudioModels = [".lmstudio/models", ".cache/lm-studio/models"]
 
     /// Device support folder names under `~/Library/Developer/Xcode`, with their platform label.
     static let deviceSupportFolders: [(folder: String, platform: String)] = [
@@ -56,6 +76,7 @@ struct CleanupLocations: Sendable {
     var simulatorCaches: URL { url("Library/Developer/CoreSimulator/Caches") }
     var trash: URL { url(".Trash") }
     var downloads: URL { url("Downloads") }
+    var applicationSupport: URL { url("Library/Application Support") }
     /// App Updater's own rollback copies; matches `BackupStore.defaultBaseDirectory`.
     var updateBackups: URL { url("Library/Application Support/MacAppUpdater/Backups") }
 

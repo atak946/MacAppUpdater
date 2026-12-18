@@ -15,6 +15,10 @@ struct CleanupCategoryScanner: Sendable {
     let now: Date
     /// Nil when no app catalog is available; `.removedAppLeftovers` then finds nothing.
     var removedApps: RemovedAppLeftoverFinder?
+    /// Prefetched by `FileSystemCleanupScanner` (needs `brew`); nil when Homebrew is missing.
+    var homebrewOldVersions: HomebrewOldVersionsSnapshot?
+    /// Items found by `CleanupPrefetching` providers before the scan, per category.
+    var prefetched: [CleanupCategory: [CleanupItem]] = [:]
 
     // MARK: Dispatch
 
@@ -35,6 +39,20 @@ struct CleanupCategoryScanner: Sendable {
         case .removedAppLeftovers: return try removedApps?.items() ?? []
         case .updateBackups: return try updateBackups()
         case .claudeLeftovers: return try claudeLeftovers()
+        case .projectArtifacts: return try projectArtifacts()
+        case .aiModels: return try aiModels()
+        case .appDataCaches: return try appDataCaches()
+        case .homebrewOldVersions: return homebrewOldVersions?.items ?? []
+        case .simulators, .rustToolchains, .dockerData, .localSnapshots, .unusedApps, .oldXcodeVersions:
+            return prefetched[category] ?? []
+        case .androidSDK: return try androidSDK()
+        case .deviceBackups: return try deviceBackups()
+        case .messageAttachments: return try messageAttachments()
+        case .deviceFirmware: return try deviceFirmware()
+        case .editorLeftovers: return try editorLeftovers()
+        case .partialDownloads: return try partialDownloads()
+        case .brokenLaunchAgents: return try brokenLaunchAgents()
+        case .duplicates: return try duplicates()
         }
     }
 

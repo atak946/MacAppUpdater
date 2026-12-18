@@ -5,8 +5,10 @@ import MaintenanceCore
 extension CleanupCategory {
     /// Display order inside the "Safe to remove" and "Review first" sections.
     static let displayOrder: [CleanupCategory] = [
-        .xcodeDerivedData, .userCaches, .packageManagerCaches, .logs, .trash, .simulatorCaches,
-        .deviceSupport, .oldInstallers, .largeOldFiles, .xcodeArchives, .claudeLeftovers,
+        .xcodeDerivedData, .userCaches, .appDataCaches, .packageManagerCaches, .homebrewOldVersions, .logs, .trash,
+        .simulatorCaches, .deviceFirmware, .editorLeftovers, .partialDownloads, .simulators, .deviceSupport,
+        .androidSDK, .projectArtifacts, .aiModels, .rustToolchains, .dockerData, .localSnapshots, .duplicates,
+        .unusedApps, .oldXcodeVersions, .deviceBackups, .messageAttachments, .brokenLaunchAgents, .oldInstallers, .largeOldFiles, .xcodeArchives, .claudeLeftovers,
         .updateBackups, .removedAppLeftovers,
     ]
 
@@ -15,7 +17,7 @@ extension CleanupCategory {
         switch self {
         case .xcodeDerivedData: "~/Library/Developer/Xcode/DerivedData"
         case .userCaches: "~/Library/Caches"
-        case .packageManagerCaches: "~/Library/Caches · ~/.npm · ~/.gradle"
+        case .packageManagerCaches: "~/Library/Caches · ~/.npm · ~/.gradle · ~/.cargo"
         case .logs: "~/Library/Logs"
         case .trash: "~/.Trash"
         case .simulatorCaches: "~/Library/Developer/CoreSimulator"
@@ -26,6 +28,24 @@ extension CleanupCategory {
         case .claudeLeftovers: "~/.local/share/claude · ~/Library/Application Support/Claude"
         case .updateBackups: "~/Library/Application Support/App Updater/Backups"
         case .removedAppLeftovers: String(localized: "~/Library (named after the app's bundle ID)")
+        case .projectArtifacts: String(localized: "Project folders in your home")
+        case .aiModels: "~/.cache/huggingface · ~/.ollama · ~/.lmstudio"
+        case .appDataCaches: "~/Library/Application Support"
+        case .homebrewOldVersions: "Homebrew Cellar · Caskroom"
+        case .simulators: "~/Library/Developer/CoreSimulator · /Library/Developer/CoreSimulator"
+        case .rustToolchains: "~/.rustup/toolchains"
+        case .dockerData: "Docker"
+        case .localSnapshots: "Time Machine"
+        case .unusedApps: "/Applications"
+        case .oldXcodeVersions: "/Applications"
+        case .androidSDK: "~/Library/Android/sdk · ~/.android/avd"
+        case .deviceBackups: "~/Library/Application Support/MobileSync/Backup"
+        case .messageAttachments: "Mail Downloads · ~/Library/Messages/Attachments"
+        case .deviceFirmware: "~/Library/iTunes · ~/Downloads"
+        case .editorLeftovers: "~/.vscode/extensions · ~/Library/Application Support/JetBrains"
+        case .partialDownloads: "~/Downloads"
+        case .brokenLaunchAgents: "~/Library/LaunchAgents"
+        case .duplicates: String(localized: "Home folder, outside Library")
         }
     }
 
@@ -45,6 +65,24 @@ extension CleanupCategory {
         case .claudeLeftovers: String(localized: "Cowork re-downloads its VM image on next use.")
         case .updateBackups: String(localized: "History can no longer roll these apps back.")
         case .removedAppLeftovers: String(localized: "A reinstalled app starts fresh, without your old settings.")
+        case .projectArtifacts: String(localized: "The next install or build of that project recreates the folder and takes longer.")
+        case .aiModels: String(localized: "The model must be downloaded again before you can use it.")
+        case .appDataCaches: String(localized: "Apps rebuild these caches on next launch.")
+        case .homebrewOldVersions: String(localized: "Homebrew deletes them for good. To go back to one, install it again.")
+        case .simulators: String(localized: "Removed runtimes and devices are deleted for good. Xcode can download a runtime again from Settings › Components.")
+        case .rustToolchains: String(localized: "rustup removes them for good. Projects pinned to one install it again on the next build.")
+        case .dockerData: String(localized: "Docker deletes them for good. Images download and layers rebuild when a container needs them.")
+        case .localSnapshots: String(localized: "The snapshots are deleted for good. Backups on your Time Machine disk are not affected.")
+        case .unusedApps: String(localized: "The app and its leftover files go to the Trash, like an uninstall.")
+        case .oldXcodeVersions: String(localized: "The Xcode copy goes to the Trash.")
+        case .androidSDK: String(localized: "Android Studio downloads a removed SDK component again when a project needs it.")
+        case .deviceBackups: String(localized: "You can't restore a device from a removed backup.")
+        case .messageAttachments: String(localized: "Removed Messages attachments no longer open in their conversation. Mail downloads them again from the server.")
+        case .deviceFirmware: String(localized: "Finder downloads the software again when it needs to update or restore a device.")
+        case .editorLeftovers: String(localized: "Editors keep using the newest versions. Old IDE settings are gone after they've been migrated.")
+        case .partialDownloads: String(localized: "The download can't be resumed; start it again if you still need it.")
+        case .brokenLaunchAgents: String(localized: "macOS stops trying to start the missing program.")
+        case .duplicates: String(localized: "The extra copies go to the Trash. The kept copy stays where it is.")
         }
     }
 
@@ -58,12 +96,30 @@ extension CleanupCategory {
         case .claudeLeftovers: String(localized: "Quit Claude first. Cowork downloads its VM image again the next time you use it.")
         case .updateBackups: String(localized: "Removing a backup turns off Undo for that update in History.")
         case .removedAppLeftovers: String(localized: "If you reinstall the app later, its settings and local data will be gone.")
+        case .projectArtifacts: String(localized: "The folder may hold a built app or binary you still use. Rebuilding can take a while.")
+        case .aiModels: String(localized: "Models are often several gigabytes and slow to download again.")
+        case .simulators: String(localized: "Each simulator keeps its own apps and data, and a runtime takes a while to download again.")
+        case .rustToolchains: String(localized: "A project may pin this toolchain in rust-toolchain.toml.")
+        case .dockerData: String(localized: "Pulling or building these images again can take a long time.")
+        case .localSnapshots: String(localized: "You can't restore from these snapshots afterwards until the next backup.")
+        case .unusedApps: String(localized: "App Updater only knows when the app was last opened, not whether you still need it.")
+        case .oldXcodeVersions: String(localized: "You may keep another Xcode to build older projects or try a beta.")
+        case .androidSDK: String(localized: "Emulators keep their installed apps and data.")
+        case .deviceBackups: String(localized: "This may be the only backup of a device. Check that an iCloud or newer backup exists.")
+        case .messageAttachments: String(localized: "Messages attachments may be the only copy of a photo or file someone sent you.")
+        case .brokenLaunchAgents: String(localized: "The program may live on a disk that isn't connected right now.")
+        case .duplicates: String(localized: "Some copies may be needed where they are, for example inside a project.")
         default: nil
         }
     }
 
-    /// Trash items skip the Trash: they are deleted for good.
-    var isPermanent: Bool { self == .trash }
+    /// Trash items and Homebrew versions (removed by `brew cleanup`) skip the Trash: they are deleted for good.
+    var isPermanent: Bool {
+        switch self {
+        case .trash, .homebrewOldVersions, .simulators, .rustToolchains, .dockerData, .localSnapshots: true
+        default: false
+        }
+    }
 }
 
 extension CleanupItem {
@@ -72,17 +128,19 @@ extension CleanupItem {
         let accessed = lastAccessed.map(RelativeDay.text)
         let modified = lastModified.map(RelativeDay.text)
         switch category {
-        case .userCaches, .packageManagerCaches, .deviceSupport, .claudeLeftovers:
+        case .userCaches, .packageManagerCaches, .deviceSupport, .claudeLeftovers, .appDataCaches, .aiModels,
+             .rustToolchains, .androidSDK:
             return accessed.map { String(localized: "Used \($0)") } ?? "—"
-        case .oldInstallers, .largeOldFiles:
+        case .oldInstallers, .largeOldFiles, .unusedApps, .oldXcodeVersions:
             return accessed.map { String(localized: "Opened \($0)") } ?? "—"
         case .trash:
             return (modified ?? accessed).map { String(localized: "Trashed \($0)") } ?? "—"
-        case .xcodeArchives:
+        case .xcodeArchives, .localSnapshots:
             return (modified ?? accessed).map { String(localized: "Created \($0)") } ?? "—"
         case .updateBackups:
             return (modified ?? accessed).map { String(localized: "Updated \($0)") } ?? "—"
-        case .xcodeDerivedData, .logs, .simulatorCaches, .removedAppLeftovers:
+        case .xcodeDerivedData, .logs, .simulatorCaches, .removedAppLeftovers, .projectArtifacts, .homebrewOldVersions,
+             .simulators, .dockerData, .deviceBackups, .messageAttachments, .deviceFirmware, .editorLeftovers, .partialDownloads, .brokenLaunchAgents, .duplicates:
             return (modified ?? accessed).map { String(localized: "Modified \($0)") } ?? "—"
         }
     }

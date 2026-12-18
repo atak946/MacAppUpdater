@@ -9,25 +9,48 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
 
     private let homeDirectory: URL
     private let fileManager: FileManager
-    private let configuration: CleanupScanConfiguration
+    private let configuration: @Sendable () -> CleanupScanConfiguration
     private let now: @Sendable () -> Date
     private let installedApps: (any InstalledAppCataloging)?
+    private let homebrew: (any HomebrewOldVersionsProviding)?
+    private let prefetchers: [CleanupCategory: any CleanupPrefetching]
 
     /// Creates a scanner. Defaults scan the current user's real home with production thresholds.
     /// Without `installedApps`, `.removedAppLeftovers` finds nothing: an unknown app list must never
-    /// make everything look orphaned.
+    /// make everything look orphaned. Without `homebrew`, `.homebrewOldVersions` finds nothing.
     public init(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         fileManager: FileManager = .default,
         configuration: CleanupScanConfiguration = CleanupScanConfiguration(),
         now: @escaping @Sendable () -> Date = { Date() },
-        installedApps: (any InstalledAppCataloging)? = nil
+        installedApps: (any InstalledAppCataloging)? = nil,
+        homebrew: (any HomebrewOldVersionsProviding)? = nil,
+        prefetchers: [CleanupCategory: any CleanupPrefetching] = [:]
+    ) {
+        self.init(
+            homeDirectory: homeDirectory, fileManager: fileManager, configurationProvider: { configuration },
+            now: now, installedApps: installedApps, homebrew: homebrew, prefetchers: prefetchers
+        )
+    }
+
+    /// Same as the other initializer, reading thresholds from `configurationProvider` at every scan
+    /// (so settings changes apply without rebuilding the scanner).
+    public init(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        fileManager: FileManager = .default,
+        configurationProvider: @escaping @Sendable () -> CleanupScanConfiguration,
+        now: @escaping @Sendable () -> Date = { Date() },
+        installedApps: (any InstalledAppCataloging)? = nil,
+        homebrew: (any HomebrewOldVersionsProviding)? = nil,
+        prefetchers: [CleanupCategory: any CleanupPrefetching] = [:]
     ) {
         self.homeDirectory = homeDirectory
         self.fileManager = fileManager
-        self.configuration = configuration
+        self.configuration = configurationProvider
+        self.prefetchers = prefetchers
         self.now = now
         self.installedApps = installedApps
+        self.homebrew = homebrew
     }
 
     // MARK: CleanupScanning
@@ -42,6 +65,10 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
         if categories.contains(.removedAppLeftovers) {
             scanner.removedApps = try await makeRemovedAppFinder(inspector: scanner.inspector)
         }
+        if categories.contains(.homebrewOldVersions) {
+            scanner.homebrewOldVersions = try await homebrewOldVersionsSnapshot()
+        }
+        scanner.prefetched = try await prefetchedItems(for: categories)
         var groups: [CleanupGroup] = []
         var seenPaths = Set<String>()
         for (index, category) in ordered.enumerated() {
@@ -61,11 +88,26 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
 
     // MARK: Helpers
 
+    /// Runs the prefetchers of the requested categories; a failing one only empties its category.
+    private func prefetchedItems(for categories: Set<CleanupCategory>) async throws -> [CleanupCategory: [CleanupItem]] {
+        var result: [CleanupCategory: [CleanupItem]] = [:]
+        for (category, prefetcher) in prefetchers where categories.contains(category) {
+            do {
+                result[category] = try await prefetcher.items()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                Self.logger.error("Skipping \(category.rawValue, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return result
+    }
+
     private func makeCategoryScanner() -> CleanupCategoryScanner {
         CleanupCategoryScanner(
             locations: CleanupLocations(home: homeDirectory),
             inspector: CleanupFileInspector(fileManager: fileManager),
-            configuration: configuration,
+            configuration: configuration(),
             now: now()
         )
     }
@@ -87,6 +129,19 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
             return nil
         }
         return RemovedAppLeftoverFinder(home: homeDirectory, snapshot: snapshot, catalog: installedApps, inspector: inspector)
+    }
+
+    /// Nil (category empty) without a provider, without Homebrew, or when `brew` fails; only cancellation propagates.
+    private func homebrewOldVersionsSnapshot() async throws -> HomebrewOldVersionsSnapshot? {
+        guard let homebrew else { return nil }
+        do {
+            return try await homebrew.snapshot()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            Self.logger.error("Skipping Homebrew old versions: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     /// Runs the blocking file work on the concurrent executor, never on the caller's actor.
