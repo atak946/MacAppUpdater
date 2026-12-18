@@ -87,7 +87,8 @@ enum LeftoverRules {
         case .groupContainers:
             return isTeamGroupName(name, id) ? Match(kind: .groupContainer, confidence: .possible) : nil
         case .launchAgents:
-            return isLaunchAgentName(name, id) ? Match(kind: .launchAgent, confidence: .exact) : nil
+            // Any plist is a candidate; `LeftoverScanner.validate` then requires the job to belong to the app.
+            return isLaunchJobFileName(name) ? Match(kind: .launchAgent, confidence: .exact) : nil
         }
     }
 
@@ -118,17 +119,5 @@ enum LeftoverRules {
         guard name.hasSuffix(suffix) else { return false }
         let team = String(name.dropLast(suffix.count))
         return team.wholeMatch(of: /[A-Z0-9]{10}/) != nil
-    }
-
-    /// Candidate file name only; the plist's `Label` must also equal the id (see `launchAgentLabel`).
-    private static func isLaunchAgentName(_ name: String, _ id: String) -> Bool {
-        name == "\(id).plist" || (name.hasPrefix("\(id).") && name.hasSuffix(".plist"))
-    }
-
-    static func launchAgentLabel(at url: URL, equals id: String) -> Bool {
-        guard let data = try? Data(contentsOf: url),
-              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        else { return false }
-        return plist["Label"] as? String == id
     }
 }

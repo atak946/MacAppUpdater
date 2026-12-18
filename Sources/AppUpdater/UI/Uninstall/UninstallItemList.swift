@@ -175,7 +175,7 @@ private struct UninstallItemRow: View {
 
     private var isFile: Bool {
         switch item.kind {
-        case .preferences, .byHostPreferences, .launchAgent: true
+        case .preferences, .byHostPreferences, .launchAgent, .launchDaemon: true
         default: false
         }
     }

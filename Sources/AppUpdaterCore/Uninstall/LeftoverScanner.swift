@@ -5,7 +5,7 @@ import os
 public struct LeftoverItem: Sendable, Hashable, Identifiable {
     public enum Kind: String, Sendable, Hashable, CaseIterable {
         case appBundle, applicationSupport, caches, preferences, byHostPreferences, container
-        case groupContainer, savedState, logs, httpStorage, webKit, cookies, launchAgent
+        case groupContainer, savedState, logs, httpStorage, webKit, cookies, launchAgent, launchDaemon
 
         public var displayName: String {
             switch self {
@@ -22,6 +22,7 @@ public struct LeftoverItem: Sendable, Hashable, Identifiable {
             case .webKit: String(coreLocalized: "WebKit Data")
             case .cookies: String(coreLocalized: "Cookies")
             case .launchAgent: String(coreLocalized: "Launch Agent")
+            case .launchDaemon: String(coreLocalized: "Launch Daemon")
             }
         }
     }
@@ -47,22 +48,31 @@ public struct LeftoverItem: Sendable, Hashable, Identifiable {
     }
 }
 
-/// Finds an app's leftovers inside a fixed allowlist of `~/Library` subfolders.
+/// Finds an app's leftovers inside a fixed allowlist of `~/Library` subfolders, plus the launchd
+/// jobs in `/Library/LaunchAgents` and `/Library/LaunchDaemons`.
 ///
 /// Matching is exact (bundle identifier, or app name for a few folders marked `.possible`);
-/// substrings and prefixes never match. Symbolic links are never reported.
+/// substrings and prefixes never match, except that a launchd job also belongs to the app when the
+/// program it runs is inside the app bundle. Symbolic links are never reported.
 public struct LeftoverScanner: Sendable {
     public let homeDirectory: URL
+    /// The system-wide library holding root-owned launchd jobs; nil to skip them.
+    public let systemLibrary: URL?
     private static let logger = Logger(subsystem: "com.macappupdater", category: "LeftoverScanner")
 
-    public init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    public init(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        systemLibrary: URL? = URL(fileURLWithPath: "/Library", isDirectory: true)
+    ) {
         self.homeDirectory = homeDirectory.standardizedFileURL
+        self.systemLibrary = systemLibrary?.standardizedFileURL
     }
 
     var libraryURL: URL { homeDirectory.appendingPathComponent("Library", isDirectory: true) }
 
     /// Dry run: every existing, allowlisted leftover for the app, with sizes. Never modifies anything.
-    public func scan(bundleIdentifier: String, appName: String) -> [LeftoverItem] {
+    /// `appURL` is the app bundle; launchd jobs whose program lives inside it are reported too.
+    public func scan(bundleIdentifier: String, appName: String, appURL: URL? = nil) -> [LeftoverItem] {
         guard LeftoverRules.isSafeComponent(bundleIdentifier) else {
             Self.logger.warning("Refusing to scan for unsafe bundle id \(bundleIdentifier, privacy: .public)")
             return []
@@ -71,7 +81,7 @@ public struct LeftoverScanner: Sendable {
         var seen = Set<String>()
         return candidates.compactMap { url in
             guard seen.insert(url.path).inserted else { return nil }
-            return try? validate(url, bundleIdentifier: bundleIdentifier, appName: appName)
+            return try? validate(url, bundleIdentifier: bundleIdentifier, appName: appName, appURL: appURL)
         }
     }
 
@@ -80,23 +90,44 @@ public struct LeftoverScanner: Sendable {
     public func validate(
         _ url: URL,
         bundleIdentifier: String,
-        appName: String
+        appName: String,
+        appURL: URL? = nil
     ) throws(UninstallError) -> LeftoverItem {
         let url = url.standardizedFileURL
-        let name = url.lastPathComponent
         let parent = url.deletingLastPathComponent().standardizedFileURL
-        guard LeftoverRules.isSafeComponent(bundleIdentifier),
-              let folder = LeftoverRules.Folder.allCases.first(where: { folderURL($0).path == parent.path }),
-              let match = LeftoverRules.match(name: name, in: folder, bundleIdentifier: bundleIdentifier, appName: appName)
+        guard LeftoverRules.isSafeComponent(bundleIdentifier) else { throw .outsideAllowlist(url) }
+        if let systemFolder = LeftoverRules.SystemFolder.allCases.first(where: { systemFolderURL($0)?.path == parent.path }) {
+            return try validateSystemJob(url, in: systemFolder, bundleIdentifier: bundleIdentifier, appURL: appURL)
+        }
+        guard let folder = LeftoverRules.Folder.allCases.first(where: { folderURL($0).path == parent.path }),
+              let match = LeftoverRules.match(
+                  name: url.lastPathComponent, in: folder, bundleIdentifier: bundleIdentifier, appName: appName
+              )
         else { throw .outsideAllowlist(url) }
 
         guard (try? url.checkResourceIsReachable()) == true || isSymlink(url) else { throw .itemMissing(url) }
-        try checkNoSymlinkEscape(url, folder: folder)
+        try checkNoSymlinkEscape(url, root: libraryURL, folder: folderURL(folder))
 
-        if match.kind == .launchAgent, !LeftoverRules.launchAgentLabel(at: url, equals: bundleIdentifier) {
+        if match.kind == .launchAgent, !Self.jobBelongs(at: url, to: bundleIdentifier, appURL: appURL) {
             throw .outsideAllowlist(url)
         }
         return LeftoverItem(url: url, kind: match.kind, sizeInBytes: Self.size(of: url), confidence: match.confidence)
+    }
+
+    private func validateSystemJob(
+        _ url: URL, in folder: LeftoverRules.SystemFolder, bundleIdentifier: String, appURL: URL?
+    ) throws(UninstallError) -> LeftoverItem {
+        guard let systemLibrary, let folderURL = systemFolderURL(folder),
+              LeftoverRules.isLaunchJobFileName(url.lastPathComponent)
+        else { throw .outsideAllowlist(url) }
+        guard (try? url.checkResourceIsReachable()) == true || isSymlink(url) else { throw .itemMissing(url) }
+        try checkNoSymlinkEscape(url, root: systemLibrary, folder: folderURL)
+        guard Self.jobBelongs(at: url, to: bundleIdentifier, appURL: appURL) else { throw .outsideAllowlist(url) }
+        return LeftoverItem(url: url, kind: folder.kind, sizeInBytes: Self.size(of: url), confidence: .exact)
+    }
+
+    private static func jobBelongs(at url: URL, to bundleIdentifier: String, appURL: URL?) -> Bool {
+        LaunchJobOwnership.read(at: url)?.belongs(toBundleIdentifier: bundleIdentifier, appURL: appURL) == true
     }
 
     // MARK: Candidates
@@ -109,7 +140,8 @@ public struct LeftoverScanner: Sendable {
         let listed = LeftoverRules.Folder.allCases.filter(\.requiresListing).flatMap { folder in
             listing(of: folderURL(folder))
         }
-        return direct + listed
+        let system = LeftoverRules.SystemFolder.allCases.compactMap(systemFolderURL).flatMap(listing(of:))
+        return direct + listed + system
     }
 
     func listing(of folder: URL) -> [URL] {
@@ -130,12 +162,16 @@ public struct LeftoverScanner: Sendable {
         libraryURL.appendingPathComponent(folder.rawValue, isDirectory: true).standardizedFileURL
     }
 
+    func systemFolderURL(_ folder: LeftoverRules.SystemFolder) -> URL? {
+        systemLibrary?.appendingPathComponent(folder.rawValue, isDirectory: true).standardizedFileURL
+    }
+
     // MARK: Safety
 
-    private func checkNoSymlinkEscape(_ url: URL, folder: LeftoverRules.Folder) throws(UninstallError) {
+    private func checkNoSymlinkEscape(_ url: URL, root: URL, folder: URL) throws(UninstallError) {
         if isSymlink(url) { throw .symlinkEscape(url) }
-        let resolvedLibrary = libraryURL.resolvingSymlinksInPath().path
-        let resolvedFolder = folderURL(folder).resolvingSymlinksInPath().path
+        let resolvedLibrary = root.resolvingSymlinksInPath().path
+        let resolvedFolder = folder.resolvingSymlinksInPath().path
         let resolvedItem = url.resolvingSymlinksInPath()
         guard resolvedFolder.hasPrefix(resolvedLibrary + "/"),
               resolvedItem.deletingLastPathComponent().path == resolvedFolder,

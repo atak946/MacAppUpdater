@@ -74,7 +74,7 @@ public struct UnusedAppsPrefetcher: CleanupPrefetching {
     private func size(of app: InstalledApp) async -> Int64 {
         let scanner = leftoverScanner
         return await Task.detached(priority: .utility) {
-            let leftovers = scanner.scan(bundleIdentifier: app.bundleIdentifier, appName: app.name)
+            let leftovers = scanner.scan(bundleIdentifier: app.bundleIdentifier, appName: app.name, appURL: app.url)
                 .filter { $0.confidence == .exact }
                 .reduce(Int64(0)) { $0 + $1.sizeInBytes }
             return AppBundleLocations.allocatedSize(of: app.url) + leftovers
