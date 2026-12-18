@@ -6,10 +6,19 @@ struct CleanupToolbar: View {
     let model: CleanupModel
     @Binding var search: String
     @Binding var showsInspector: Bool
+    @State private var showsHistory = false
 
     var body: some View {
+        // One stable container so the history sheet survives state changes behind it.
+        HStack(spacing: 6) { items }
+            .sheet(isPresented: $showsHistory) { CleanupHistorySheet(model: model) }
+    }
+
+    @ViewBuilder
+    private var items: some View {
         switch model.state {
         case .idle, .failed:
+            historyButton
             Button(action: model.startScan) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
@@ -35,6 +44,7 @@ struct CleanupToolbar: View {
                 .lineLimit(1)
                 .padding(.trailing, 6)
             GlassSearchField(prompt: String(localized: "Search cleanup items"), text: $search)
+            historyButton
             rescanButton
             Button { showsInspector.toggle() } label: { Image(systemName: "sidebar.right") }
                 .buttonStyle(IconButtonStyle())
@@ -42,10 +52,18 @@ struct CleanupToolbar: View {
                 .help(showsInspector ? "Hide inspector (⌥⌘I)" : "Show inspector (⌥⌘I)")
                 .padding(.leading, 4)
         case .ready, .finished:
+            historyButton
             rescanButton
         case .cleaning:
             EmptyView()
         }
+    }
+
+    private var historyButton: some View {
+        Button { showsHistory = true } label: { Image(systemName: "clock.arrow.circlepath") }
+            .buttonStyle(IconButtonStyle())
+            .keyboardShortcut("y", modifiers: .command)
+            .help("Cleanup History (⌘Y)")
     }
 
     private var rescanButton: some View {

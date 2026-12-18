@@ -3,8 +3,8 @@ import os
 
 /// Performs the actual removal of a file or folder. Injected so tests never touch the real Trash.
 public protocol CleanupItemRemoving: Sendable {
-    /// Moves `url` to the user's Trash (recoverable).
-    func moveToTrash(_ url: URL) throws
+    /// Moves `url` to the user's Trash (recoverable) and returns where it now lives, when known.
+    @discardableResult func moveToTrash(_ url: URL) throws -> URL?
     /// Deletes `url` permanently.
     func removePermanently(_ url: URL) throws
 }
@@ -17,8 +17,10 @@ public struct FileManagerItemRemover: CleanupItemRemoving, @unchecked Sendable {
         self.fileManager = fileManager
     }
 
-    public func moveToTrash(_ url: URL) throws {
-        try fileManager.trashItem(at: url, resultingItemURL: nil)
+    @discardableResult public func moveToTrash(_ url: URL) throws -> URL? {
+        var resulting: NSURL?
+        try fileManager.trashItem(at: url, resultingItemURL: &resulting)
+        return resulting as URL?
     }
 
     public func removePermanently(_ url: URL) throws {
@@ -56,9 +58,10 @@ public struct TrashCleaner: CleanupPerforming {
     ) async -> CleanupResult {
         var removed: [CleanupItem] = []
         var failed: [CleanupFailure] = []
+        var trashedLocations: [CleanupItem.ID: URL] = [:]
         for item in items {
             do {
-                try remove(item)
+                if let trashedURL = try remove(item) { trashedLocations[item.id] = trashedURL }
                 removed.append(item)
                 progress(item, true)
             } catch {
@@ -68,18 +71,19 @@ public struct TrashCleaner: CleanupPerforming {
             }
         }
         Self.logger.info("Cleanup removed \(removed.count) items, \(failed.count) failed")
-        return CleanupResult(removed: removed, failed: failed)
+        return CleanupResult(removed: removed, failed: failed, trashedLocations: trashedLocations)
     }
 
     // MARK: Helpers
 
-    private func remove(_ item: CleanupItem) throws {
+    /// Removes `item`; returns its new location in the Trash, nil when deleted for good.
+    private func remove(_ item: CleanupItem) throws -> URL? {
         if item.category == .trash {
             try pathGuard.validatePermanentDeletion(item.url)
             try remover.removePermanently(item.url)
-        } else {
-            try pathGuard.validate(item.url)
-            try remover.moveToTrash(item.url)
+            return nil
         }
+        try pathGuard.validate(item.url)
+        return try remover.moveToTrash(item.url)
     }
 }

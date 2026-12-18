@@ -139,7 +139,8 @@ private struct CleanupItemLine: View {
             .buttonStyle(IconButtonStyle())
             .frame(width: 26)
             .help("Show in Finder")
-            .opacity(isHovered ? 1 : 0)
+            .opacity(isHovered && item.url.isFileURL ? 1 : 0)
+            .disabled(!item.url.isFileURL)
             Text(CleanupFormat.bytes(item.sizeInBytes))
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(isOn ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
@@ -159,6 +160,18 @@ private struct CleanupItemLine: View {
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .onTapGesture { model.toggle(item) }
+        .contextMenu { menu }
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        if item.url.isFileURL {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+            Divider()
+        }
+        Button("Don't Suggest Again") {
+            withAnimation(Theme.Motion.content) { model.excludeFromSuggestions(item) }
+        }
     }
 
     @ViewBuilder

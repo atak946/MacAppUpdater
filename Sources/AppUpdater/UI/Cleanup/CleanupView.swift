@@ -45,7 +45,10 @@ struct CleanupView: View {
                 review(report)
             }
         case .finished(let result):
-            CleanupDoneView(result: result, icon: model.appIcon(for:), onRescan: model.startScan, onDone: model.dismissResult)
+            CleanupDoneView(
+                result: result, icon: model.appIcon(for:), onRescan: model.startScan, onDone: model.dismissResult,
+                onPutBack: model.startUndoLastClean
+            )
         case .failed(let message):
             CleanupErrorView(message: message, onRetry: model.startScan)
         }

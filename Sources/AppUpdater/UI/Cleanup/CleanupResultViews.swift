@@ -8,8 +8,13 @@ struct CleanupDoneView: View {
     var icon: (CleanupItem) -> NSImage? = { _ in nil }
     let onRescan: () -> Void
     let onDone: () -> Void
+    /// "Undo": puts back everything this clean moved to the Trash. Hidden when nil.
+    var onPutBack: (() -> Void)?
 
     @State private var volume = VolumeCapacity.startupVolume()
+    @State private var isPuttingBack = false
+
+    private var canPutBack: Bool { onPutBack != nil && !result.trashedLocations.isEmpty }
 
     private var moved: Int64 { result.removed.filter { !$0.category.isPermanent }.reduce(0) { $0 + $1.sizeInBytes } }
     private var deleted: Int64 { result.removed.filter { $0.category.isPermanent }.reduce(0) { $0 + $1.sizeInBytes } }
@@ -26,6 +31,7 @@ struct CleanupDoneView: View {
                 stats.padding(.top, 22)
                 if !result.failed.isEmpty { failures.padding(.top, 18) }
                 HStack(spacing: 8) {
+                    if canPutBack { undoButton }
                     Button("Rescan", action: onRescan).buttonStyle(.secondary)
                     Button(action: onDone) {
                         HStack(spacing: 6) {
@@ -42,6 +48,19 @@ struct CleanupDoneView: View {
             .frame(minHeight: proxy.size.height)
         }
         }
+    }
+
+    private var undoButton: some View {
+        Button {
+            isPuttingBack = true
+            onPutBack?()
+        } label: {
+            Label("Undo", systemImage: "arrow.uturn.backward").labelStyle(.titleAndIcon)
+        }
+        .buttonStyle(.secondary)
+        .disabled(isPuttingBack)
+        .keyboardShortcut("z", modifiers: .command)
+        .help("Put back everything this cleanup moved to the Trash (⌘Z)")
     }
 
     private var message: String {
@@ -126,7 +145,8 @@ private struct CleanupFailureRow: View {
             }
             .buttonStyle(IconButtonStyle())
             .help("Show in Finder")
-            .opacity(isHovered ? 1 : 0)
+            .opacity(isHovered && failure.item.url.isFileURL ? 1 : 0)
+            .disabled(!failure.item.url.isFileURL)
             Text(CleanupFormat.bytes(failure.item.sizeInBytes))
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(Theme.Palette.textSecondary)

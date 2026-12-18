@@ -42,8 +42,10 @@ struct CleanupInspector: View {
                     Text(model.selectionState(of: group) == .all ? "Deselect All" : "Select All").fixedSize().frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.secondary)
-                Button { revealLocation() } label: { Text("Show in Finder").fixedSize().frame(maxWidth: .infinity) }
-                    .buttonStyle(.secondary)
+                if group.items.contains(where: \.url.isFileURL) {
+                    Button { revealLocation() } label: { Text("Show in Finder").fixedSize().frame(maxWidth: .infinity) }
+                        .buttonStyle(.secondary)
+                }
             }
             InspectorHints(hints: [
                 (["↑", "↓"], String(localized: "move")), (["space"], String(localized: "select")), (["→"], String(localized: "expand")),
@@ -111,12 +113,22 @@ struct CleanupInspector: View {
                     }
                     .frame(height: 3)
                 }
+                .contentShape(Rectangle())
+                .contextMenu {
+                    if item.url.isFileURL {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                        Divider()
+                    }
+                    Button("Don't Suggest Again") {
+                        withAnimation(Theme.Motion.content) { model.excludeFromSuggestions(item) }
+                    }
+                }
             }
         }
     }
 
     private func revealLocation() {
-        let urls = group.items.prefix(1).map(\.url)
-        NSWorkspace.shared.activateFileViewerSelecting(urls)
+        let urls = group.items.lazy.map(\.url).filter(\.isFileURL).prefix(1)
+        NSWorkspace.shared.activateFileViewerSelecting(Array(urls))
     }
 }
