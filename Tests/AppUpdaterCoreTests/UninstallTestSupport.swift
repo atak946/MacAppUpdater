@@ -9,12 +9,14 @@ struct UninstallSandbox {
     var library: URL { home.appendingPathComponent("Library", isDirectory: true) }
     var trash: URL { root.appendingPathComponent("Trash", isDirectory: true) }
     var outside: URL { root.appendingPathComponent("outside", isDirectory: true) }
+    /// Stands in for `/Library` (system launchd folders).
+    var systemLibrary: URL { root.appendingPathComponent("SystemLibrary", isDirectory: true) }
 
     static func run(_ body: (UninstallSandbox) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("UninstallTests-\(UUID().uuidString)", isDirectory: true)
         let sandbox = UninstallSandbox(root: root)
-        for dir in [sandbox.library, sandbox.trash, sandbox.outside] {
+        for dir in [sandbox.library, sandbox.trash, sandbox.outside, sandbox.systemLibrary] {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         defer { try? FileManager.default.removeItem(at: root) }
@@ -54,7 +56,16 @@ struct UninstallSandbox {
         )
     }
 
-    var scanner: LeftoverScanner { LeftoverScanner(homeDirectory: home) }
+    /// Writes a launchd plist into the sandboxed system library, e.g. `LaunchDaemons/x.plist`.
+    @discardableResult
+    func makeSystemPlist(_ relativePath: String, _ plist: [String: Any]) throws -> URL {
+        let url = systemLibrary.appendingPathComponent(relativePath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
+        return url
+    }
+
+    var scanner: LeftoverScanner { LeftoverScanner(homeDirectory: home, systemLibrary: systemLibrary) }
 }
 
 struct FakeRunningChecker: RunningAppChecking {
