@@ -22,11 +22,14 @@ struct CleanupPathGuard: Sendable {
     private let home: URL
     private let homePath: String
     private let protectedPaths: [String: String]
+    /// Canonical paths of `/Library/LaunchAgents` and `/Library/LaunchDaemons`; empty without a system library.
+    private let systemLaunchFolderPaths: Set<String>
 
-    init(home: URL) {
-        let locations = CleanupLocations(home: home)
+    init(home: URL, systemLibrary: URL? = nil) {
+        let locations = CleanupLocations(home: home, systemLibrary: systemLibrary)
         self.home = locations.home
         self.homePath = locations.home.cleanupCanonicalPath
+        self.systemLaunchFolderPaths = Set(locations.systemLaunchFolders.map(\.cleanupCanonicalPath))
         self.protectedPaths = Dictionary(uniqueKeysWithValues: CleanupLocations.protectedRelativePaths.map { relative in
             (locations.url(relative).cleanupCanonicalPath, relative)
         })
@@ -38,6 +41,15 @@ struct CleanupPathGuard: Sendable {
         if path == homePath { throw CleanupPathError.homeDirectory }
         guard url.cleanupIsStrictlyInside(home) else { throw CleanupPathError.outsideHome }
         if let name = protectedPaths[path] { throw CleanupPathError.protectedFolder(name) }
+    }
+
+    /// The one exception to "inside home": a regular `.plist` directly inside a system launchd folder,
+    /// not a symbolic link. Such items are root-owned and moved after an administrator prompt.
+    func isSystemLaunchJob(_ url: URL) -> Bool {
+        let parent = url.standardizedFileURL.deletingLastPathComponent().cleanupCanonicalPath
+        guard url.pathExtension.lowercased() == "plist", systemLaunchFolderPaths.contains(parent) else { return false }
+        let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+        return values?.isSymbolicLink == false && values?.isRegularFile == true
     }
 
     /// Throws unless `url` is safe and inside `~/.Trash`.

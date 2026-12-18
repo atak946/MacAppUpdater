@@ -25,7 +25,8 @@ enum CleanupEngineFactory {
             configurationProvider: { thresholds.configuration() },
             installedApps: LiveInstalledAppCatalog(),
             homebrew: LiveHomebrewOldVersionsProvider(),
-            prefetchers: prefetchers()
+            prefetchers: prefetchers(),
+            systemLibrary: URL(fileURLWithPath: "/Library", isDirectory: true)
         )
     }
 

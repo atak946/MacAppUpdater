@@ -44,7 +44,7 @@ extension CleanupCategory {
         case .deviceFirmware: "~/Library/iTunes · ~/Downloads"
         case .editorLeftovers: "~/.vscode/extensions · ~/Library/Application Support/JetBrains"
         case .partialDownloads: "~/Downloads"
-        case .brokenLaunchAgents: "~/Library/LaunchAgents"
+        case .brokenLaunchAgents: "~/Library/LaunchAgents, /Library/LaunchAgents, /Library/LaunchDaemons"
         case .duplicates: String(localized: "Home folder, outside Library")
         }
     }

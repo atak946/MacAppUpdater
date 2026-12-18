@@ -8,6 +8,8 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.macappupdater", category: "CleanupScanner")
 
     private let homeDirectory: URL
+    /// `/Library` in production, so broken system launchd jobs are found too; nil stays inside home.
+    private let systemLibrary: URL?
     private let fileManager: FileManager
     private let configuration: @Sendable () -> CleanupScanConfiguration
     private let now: @Sendable () -> Date
@@ -18,6 +20,7 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
     /// Creates a scanner. Defaults scan the current user's real home with production thresholds.
     /// Without `installedApps`, `.removedAppLeftovers` finds nothing: an unknown app list must never
     /// make everything look orphaned. Without `homebrew`, `.homebrewOldVersions` finds nothing.
+    /// With `systemLibrary` (`/Library`), `.brokenLaunchAgents` also covers system launch agents and daemons.
     public init(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         fileManager: FileManager = .default,
@@ -25,11 +28,13 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
         now: @escaping @Sendable () -> Date = { Date() },
         installedApps: (any InstalledAppCataloging)? = nil,
         homebrew: (any HomebrewOldVersionsProviding)? = nil,
-        prefetchers: [CleanupCategory: any CleanupPrefetching] = [:]
+        prefetchers: [CleanupCategory: any CleanupPrefetching] = [:],
+        systemLibrary: URL? = nil
     ) {
         self.init(
             homeDirectory: homeDirectory, fileManager: fileManager, configurationProvider: { configuration },
-            now: now, installedApps: installedApps, homebrew: homebrew, prefetchers: prefetchers
+            now: now, installedApps: installedApps, homebrew: homebrew, prefetchers: prefetchers,
+            systemLibrary: systemLibrary
         )
     }
 
@@ -42,8 +47,10 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
         now: @escaping @Sendable () -> Date = { Date() },
         installedApps: (any InstalledAppCataloging)? = nil,
         homebrew: (any HomebrewOldVersionsProviding)? = nil,
-        prefetchers: [CleanupCategory: any CleanupPrefetching] = [:]
+        prefetchers: [CleanupCategory: any CleanupPrefetching] = [:],
+        systemLibrary: URL? = nil
     ) {
+        self.systemLibrary = systemLibrary
         self.homeDirectory = homeDirectory
         self.fileManager = fileManager
         self.configuration = configurationProvider
@@ -105,7 +112,7 @@ public struct FileSystemCleanupScanner: CleanupScanning, @unchecked Sendable {
 
     private func makeCategoryScanner() -> CleanupCategoryScanner {
         CleanupCategoryScanner(
-            locations: CleanupLocations(home: homeDirectory),
+            locations: CleanupLocations(home: homeDirectory, systemLibrary: systemLibrary),
             inspector: CleanupFileInspector(fileManager: fileManager),
             configuration: configuration(),
             now: now()

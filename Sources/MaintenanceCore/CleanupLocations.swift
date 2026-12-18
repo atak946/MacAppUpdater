@@ -56,9 +56,18 @@ struct CleanupLocations: Sendable {
     // MARK: Paths
 
     let home: URL
+    /// The system-wide library (`/Library`) for root-owned launchd jobs; nil to stay inside home.
+    let systemLibrary: URL?
 
-    init(home: URL) {
+    init(home: URL, systemLibrary: URL? = nil) {
         self.home = home.standardizedFileURL
+        self.systemLibrary = systemLibrary?.standardizedFileURL
+    }
+
+    /// Folders of root-owned launchd jobs: `/Library/LaunchAgents` and `/Library/LaunchDaemons`.
+    var systemLaunchFolders: [URL] {
+        guard let systemLibrary else { return [] }
+        return ["LaunchAgents", "LaunchDaemons"].map { systemLibrary.appendingPathComponent($0, isDirectory: true) }
     }
 
     /// Builds a URL below home from a slash-separated relative path.
