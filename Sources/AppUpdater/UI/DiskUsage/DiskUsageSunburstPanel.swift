@@ -2,7 +2,7 @@ import MaintenanceCore
 import SwiftUI
 
 /// Demo `.chart-col`: the 300 pt sunburst over an "Inside <folder>" list of the four biggest items
-/// in the hovered (or checked, or largest) child.
+/// in the hovered (or checked, or largest) child, then "Changes since <date>" for the last scan.
 struct DiskUsageSunburstPanel: View {
     let folder: DiskUsageNode
     /// "Home" for the home folder, else the folder's name.
@@ -10,6 +10,8 @@ struct DiskUsageSunburstPanel: View {
     @Binding var hoveredID: String?
     let selection: Set<String>
     let onOpen: ([DiskUsageNode]) -> Void
+    var changes: DiskUsageModel.Changes = .pending
+    var onShowChange: (String) -> Void = { _ in }
 
     private static let insideCount = 4
 
@@ -20,10 +22,16 @@ struct DiskUsageSunburstPanel: View {
                 folder: folder, title: title, layout: layout, hoveredID: $hoveredID, selection: selection, onOpen: onOpen
             )
             .frame(maxWidth: .infinity)
-            if let focus = focus(layout) {
-                inside(focus).padding(.top, 18)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let focus = focus(layout) {
+                        inside(focus).padding(.top, 18)
+                    }
+                    DiskUsageChangesPanel(changes: changes, onShow: onShowChange)
+                        .padding(.top, 20)
+                }
             }
-            Spacer(minLength: 0)
+            .scrollIndicators(.automatic)
         }
         .padding(EdgeInsets(top: 18, leading: 28, bottom: 20, trailing: 24))
         .frame(width: DiskUsageStyle.chartColumnWidth)

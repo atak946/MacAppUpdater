@@ -83,7 +83,8 @@ struct DiskUsageView: View {
             DiskUsageSunburstPanel(
                 folder: current,
                 title: DiskUsageStyle.folderTitle(current, isScanRoot: model.trail.count < 2),
-                hoveredID: $hoveredID, selection: model.selection, onOpen: open(_:)
+                hoveredID: $hoveredID, selection: model.selection, onOpen: open(_:),
+                changes: model.changes, onShowChange: showChange(_:)
             )
             Rectangle().fill(Theme.Palette.hairline).frame(width: 0.5)
             DiskUsageTable(
@@ -98,6 +99,13 @@ struct DiskUsageView: View {
     /// Opens a folder from the sunburst; an outer-ring click steps two levels down.
     private func open(_ path: [DiskUsageNode]) {
         for node in path { model.open(node) }
+    }
+
+    /// A "Changes" row: clears search and filter so the entry is visible, then shows it.
+    private func showChange(_ path: String) {
+        searchText = ""
+        kindFilter = .all
+        model.show(path: path)
     }
 
     // MARK: Other states

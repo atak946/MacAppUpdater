@@ -16,6 +16,15 @@ final class DiskUsageModel {
         case failed(String)
     }
 
+    /// "What grew?" for the last full scan.
+    enum Changes: Equatable {
+        /// No scan finished yet, or the comparison is still being worked out.
+        case pending
+        /// First scan of this folder: nothing older to compare with.
+        case noBaseline
+        case loaded(DiskUsageChanges)
+    }
+
     private(set) var state: State = .idle
     /// Folder the last scan started from.
     private(set) var scanRoot: URL
@@ -30,9 +39,12 @@ final class DiskUsageModel {
     private(set) var selection: Set<String> = []
     /// The Trash run the sheet shows; nil when no sheet is up.
     private(set) var trashJob: DiskUsageTrashJob?
+    private(set) var changes: Changes = .pending
 
     private let scanner: any DiskUsageScanning
     private let cleaner: any CleanupPerforming
+    /// Nil turns "What grew?" off (screenshots, tests).
+    private let snapshotStore: DiskUsageSnapshotStore?
     private var scanTask: Task<Void, Never>?
     /// Bumped per scan so a superseded scan's late results are ignored.
     private var scanGeneration = 0
@@ -46,10 +58,12 @@ final class DiskUsageModel {
     init(
         scanner: any DiskUsageScanning,
         cleaner: any CleanupPerforming,
-        scanRoot: URL = FileManager.default.homeDirectoryForCurrentUser
+        scanRoot: URL = FileManager.default.homeDirectoryForCurrentUser,
+        snapshotStore: DiskUsageSnapshotStore? = DiskUsageSnapshotStore()
     ) {
         self.scanner = scanner
         self.cleaner = cleaner
+        self.snapshotStore = snapshotStore
         self.scanRoot = scanRoot
     }
 
@@ -136,6 +150,18 @@ final class DiskUsageModel {
         selection = []
         state = .loaded
         scanTask = nil
+        recordSnapshot(of: node, generation: generation)
+    }
+
+    /// Compares the finished tree with an earlier snapshot, then saves it; file I/O stays off the main actor.
+    private func recordSnapshot(of node: DiskUsageNode, generation: Int) {
+        changes = .pending
+        guard let snapshotStore else { return }
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { snapshotStore.recordScan(node) }.value
+            guard let self, generation == self.scanGeneration else { return }
+            self.changes = result.map(Changes.loaded) ?? .noBaseline
+        }
     }
 
     private func cancelled(generation: Int) {
@@ -170,6 +196,18 @@ final class DiskUsageModel {
         guard trail.indices.contains(index), index != trail.count - 1 else { return }
         trail = Array(trail.prefix(index + 1))
         selection = []
+    }
+
+    /// Shows the folder holding `path` and checks its row; a folder that can be opened is opened instead.
+    func show(path: String) {
+        guard let root, let chain = root.chain(toPath: path), let node = chain.last else { return }
+        if DiskUsageStyle.canOpen(node) {
+            trail = chain
+            selection = []
+        } else {
+            trail = chain.count > 1 ? Array(chain.dropLast()) : chain
+            selection = node.kind == .smallFiles ? [] : [node.id]
+        }
     }
 
     // MARK: Selection

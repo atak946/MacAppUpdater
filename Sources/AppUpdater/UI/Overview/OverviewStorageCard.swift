@@ -71,6 +71,7 @@ struct OverviewStorageCard: View {
                 Spacer()
                 Text(OverviewFormat.bytes(storage.usedBytes)).fontWeight(.medium).foregroundStyle(Theme.Palette.textPrimary)
                     + Text(" ") + Text("used of \(OverviewFormat.bytes(storage.volume.totalBytes))")
+                StorageSpaceInfoButton()
             }
             .font(.system(size: 12))
             .foregroundStyle(Theme.Palette.textSecondary)

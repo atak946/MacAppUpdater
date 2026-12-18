@@ -83,6 +83,18 @@ public struct DiskUsageNode: Identifiable, Sendable {
         return nil
     }
 
+    /// Like `path(to:)` for a file system path, but descends by path prefix instead of searching
+    /// the whole tree. Nil when `path` is not in the tree.
+    public func chain(toPath path: String) -> [DiskUsageNode]? {
+        var chain = [self]
+        while let last = chain.last, last.id != path {
+            guard let next = last.children.first(where: { $0.kind != .smallFiles && (path == $0.id || path.hasPrefix($0.id + "/")) })
+            else { return nil }
+            chain.append(next)
+        }
+        return chain
+    }
+
     /// Rebuilds only the folders on the way down to `id`; nil when `id` is not below this node.
     /// A nil `replacement` removes the node.
     private func updating(_ id: String, with replacement: DiskUsageNode?) -> DiskUsageNode? {

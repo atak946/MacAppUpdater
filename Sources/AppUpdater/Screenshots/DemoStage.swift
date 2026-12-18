@@ -66,7 +66,8 @@ final class DemoStage {
         )
         diskUsageModel = DiskUsageModel(
             scanner: DemoDiskUsageScanner(), cleaner: DemoCleaner(),
-            scanRoot: URL(fileURLWithPath: "/Users/demo", isDirectory: true)
+            scanRoot: URL(fileURLWithPath: "/Users/demo", isDirectory: true),
+            snapshotStore: nil
         )
         let security = DemoSecurityChecker(bundleURLs: bundleURLs)
         let dismissals = SecurityDismissalStore(defaults: defaults)
