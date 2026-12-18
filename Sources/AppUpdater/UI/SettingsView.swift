@@ -73,6 +73,10 @@ struct SettingsView: View {
 
             BackupSettingsSection(onChange: onBackupSettingsChange)
 
+            CleanupSettingsSection()
+            CleanupScheduleSettingsSection()
+            CleanupThresholdSettingsSection()
+
             HelperSettingsSection(helper: helper, onStatusChange: onHelperStatusChange)
         }
         .formStyle(.grouped)

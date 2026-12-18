@@ -70,6 +70,12 @@ struct MainWindowView: View {
         }
         .actionErrorAlert(viewModel)
         .onChange(of: selection) { old, _ in recordNavigation(from: old) }
+        // Page requested from outside the window, e.g. a cleanup notification click.
+        .onChange(of: MainWindowRouter.shared.requestedPage, initial: true) { _, page in
+            guard let page else { return }
+            selection = page
+            MainWindowRouter.shared.requestedPage = nil
+        }
         .task {
             if viewModel.state == .idle { await viewModel.refresh() }
         }

@@ -50,6 +50,14 @@ final class AppEnvironment {
     private let notifier: UpdateNotifier
     private let logger = Logger(subsystem: "com.macappupdater", category: "AppEnvironment")
 
+    // MARK: Cleanup automation (scheduled scan, low-disk alert, notification clicks)
+    /// Scan-only runs use their own scanner so `cleanupModel`'s state (an open Cleanup screen) is untouched.
+    private(set) lazy var cleanupAutomation = CleanupAutomation(
+        cleanupModel: cleanupModel,
+        scanner: CleanupEngineFactory.makeScanner()
+    )
+    // MARK: -
+
     init(defaults: UserDefaults = .standard) {
         let http = URLSessionHTTPClient()
         let helperClient = HelperClient()
@@ -95,7 +103,9 @@ final class AppEnvironment {
         ))
         self.formulaeModel = FormulaeModel(homebrew: HomebrewCLI())
         self.cleanupModel = CleanupModel(
-            scanner: FileSystemCleanupScanner(installedApps: LiveInstalledAppCatalog()), cleaner: TrashCleaner()
+            scanner: CleanupEngineFactory.makeScanner(),
+            cleaner: CleanupEngineFactory.makeCleaner(),
+            history: CleanupHistoryStore()
         )
         self.startupModel = StartupModel(scanner: LiveStartupScanner(), controller: LaunchctlStartupController())
         self.diskUsageModel = DiskUsageModel(scanner: FileSystemDiskUsageScanner(), cleaner: TrashCleaner())
@@ -195,6 +205,7 @@ final class AppEnvironment {
         Task { await viewModel.loadHistory() }
         monitorModel.usageHistory?.start()
         Task { await refreshHelperRegistration() }
+        cleanupAutomation.start() // Cleanup automation
     }
 
     /// A shorter retention period applies right away instead of at the next launch.
@@ -215,6 +226,7 @@ final class AppEnvironment {
     func stop() {
         scheduler.stop()
         monitorModel.usageHistory?.stop()
+        cleanupAutomation.stop() // Cleanup automation
     }
 
     func reschedule(hours: Double) {
