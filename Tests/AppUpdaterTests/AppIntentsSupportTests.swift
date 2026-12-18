@@ -29,8 +29,11 @@ struct AppIntentsSupportTests {
     @Test("unattended cleanup is limited to default-selected caches, never Trash or logs")
     func unattendedCategories() {
         let categories = CleanupModel.unattendedCategories
-        #expect(categories == [.userCaches, .xcodeDerivedData, .simulatorCaches, .packageManagerCaches])
-        #expect(categories.allSatisfy { $0.isSelectedByDefault })
+        #expect(categories == [
+            .userCaches, .xcodeDerivedData, .simulatorCaches, .packageManagerCaches,
+            .appDataCaches, .deviceFirmware, .editorLeftovers, .partialDownloads,
+        ])
+        #expect(categories.allSatisfy { $0.isSelectedByDefault && !$0.isPermanent })
     }
 
     @Test("Clean Caches removes only unattended categories and reports the bytes freed")
@@ -44,7 +47,7 @@ struct AppIntentsSupportTests {
         let result = try #require(try await model.cleanUnattended())
 
         #expect(Set(cleaner.cleaned.map(\.category)) == CleanupModel.unattendedCategories)
-        #expect(result.reclaimedBytes == 40)
+        #expect(result.reclaimedBytes == 80)
         #expect(model.state == .finished(result))
     }
 

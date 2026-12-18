@@ -95,9 +95,10 @@ final class RecordingRemover: CleanupItemRemoving, @unchecked Sendable {
     var trashed: [URL] { lock.withLock { trashedURLs } }
     var deleted: [URL] { lock.withLock { deletedURLs } }
 
-    func moveToTrash(_ url: URL) throws {
+    @discardableResult func moveToTrash(_ url: URL) throws -> URL? {
         if failingNames.contains(url.lastPathComponent) { throw Failure() }
         lock.withLock { trashedURLs.append(url) }
+        return nil
     }
 
     func removePermanently(_ url: URL) throws {
