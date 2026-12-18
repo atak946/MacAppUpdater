@@ -154,12 +154,11 @@ struct CleanupCleaningView: View {
             VStack(alignment: .leading, spacing: 0) {
                 DemoPageHead(
                     title: String(localized: "Cleanup"),
-                    summary: Text("Moving ") + Text("\(items.count) items").foregroundStyle(Theme.Palette.textPrimary).fontWeight(.medium)
-                        + Text(" to the Trash. You can still put them back until you empty it.")
+                    summary: Text("Cleaning up **\(items.count) items**. Items moved to the Trash can be put back until you empty it.")
                 )
                 .padding(.bottom, -2)
                 CleanupProgressCard(
-                    title: String(localized: "Moving to the Trash…"),
+                    title: String(localized: "Cleaning up…"),
                     detail: Text("\(doneItems.count) of \(items.count) items"),
                     trailing: Text(CleanupFormat.bytes(done)).foregroundStyle(Theme.Palette.textPrimary).fontWeight(.semibold)
                         + Text(" of \(CleanupFormat.bytes(total))"),
@@ -191,7 +190,10 @@ struct CleanupCleaningView: View {
             return CleanupStep(category: category, state: .done, value: "\(verb) · \(size)")
         }
         if members.contains(where: { $0 == model.currentCleaningItem }) {
-            return CleanupStep(category: category, state: .running, value: String(localized: "Moving \(finished + 1) of \(members.count)"))
+            let running = category.isPermanent
+                ? String(localized: "Deleting \(finished + 1) of \(members.count)")
+                : String(localized: "Moving \(finished + 1) of \(members.count)")
+            return CleanupStep(category: category, state: .running, value: running)
         }
         return CleanupStep(category: category, state: .waiting, value: String(localized: "\(members.count) items · \(size)"))
     }

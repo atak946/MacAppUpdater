@@ -21198,6 +21198,36 @@
           }
         }
       }
+    },
+    "Cleaning up **%lld items**. Items moved to the Trash can be put back until you empty it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "**%lld öğe** temizleniyor. Çöp Sepeti'ne taşınanları, boşaltana kadar geri koyabilirsiniz."
+          }
+        }
+      }
+    },
+    "Deleting %lld of %lld": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld / %lld siliniyor"
+          }
+        }
+      }
+    },
+    "Cleaning up…": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temizleniyor…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
