@@ -591,6 +591,36 @@
         }
       }
     },
+    "Launch Daemon": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başlatma Arka Plan Hizmeti"
+          }
+        }
+      }
+    },
+    "App Updater needs an administrator password to move %lld items to the Trash.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Updater, %lld öğeyi Çöp Sepeti'ne taşımak için yönetici parolası istiyor."
+          }
+        }
+      }
+    },
+    "App Updater needs an administrator password to move %@ to the Trash.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Updater, %@ öğesini Çöp Sepeti'ne taşımak için yönetici parolası istiyor."
+          }
+        }
+      }
+    },
     "Launch Agent": {
       "localizations": {
         "tr": {
