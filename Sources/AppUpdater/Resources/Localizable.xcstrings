@@ -19868,6 +19868,1336 @@
           }
         }
       }
+    },
+    "AI Models": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay Zekâ Modelleri"
+          }
+        }
+      }
+    },
+    "App Data Caches": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulama Veri Önbellekleri"
+          }
+        }
+      }
+    },
+    "Apps rebuild these caches on next launch.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulamalar bu önbellekleri bir sonraki açılışta yeniden oluşturur."
+          }
+        }
+      }
+    },
+    "Caches that apps such as VS Code and Slack keep outside the Caches folder.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VS Code ve Slack gibi uygulamaların Caches klasörü dışında tuttuğu önbellekler."
+          }
+        }
+      }
+    },
+    "Don't Suggest Again": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir Daha Önerme"
+          }
+        }
+      }
+    },
+    "Homebrew deletes them for good. To go back to one, install it again.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew bunları kalıcı olarak siler. Birine geri dönmek için yeniden kurmanız gerekir."
+          }
+        }
+      }
+    },
+    "Items you chose not to see again in Cleanup. Remove one to have it suggested on the next scan.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temizlik'te bir daha görmek istemediğiniz öğeler. Birini kaldırırsanız sonraki taramada yeniden önerilir."
+          }
+        }
+      }
+    },
+    "Local AI models downloaded by Hugging Face, Ollama and LM Studio.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hugging Face, Ollama ve LM Studio ile indirilen yerel yapay zekâ modelleri."
+          }
+        }
+      }
+    },
+    "Models are often several gigabytes and slow to download again.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modeller çoğu zaman birkaç gigabayttır ve yeniden indirmeleri uzun sürer."
+          }
+        }
+      }
+    },
+    "No items are hidden from Cleanup.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temizlik'ten gizlenen öğe yok."
+          }
+        }
+      }
+    },
+    "Old Homebrew Versions": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eski Homebrew Sürümleri"
+          }
+        }
+      }
+    },
+    "Previous versions of Homebrew packages kept after an upgrade.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeden sonra saklanan eski Homebrew paket sürümleri."
+          }
+        }
+      }
+    },
+    "Project Build Folders": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proje Derleme Klasörleri"
+          }
+        }
+      }
+    },
+    "Project folders in your home": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana klasörünüzdeki proje klasörleri"
+          }
+        }
+      }
+    },
+    "Remove All": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Kaldır"
+          }
+        }
+      }
+    },
+    "Suggest %@ again": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ yeniden önerilsin"
+          }
+        }
+      }
+    },
+    "Suggest again": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeniden öner"
+          }
+        }
+      }
+    },
+    "The folder may hold a built app or binary you still use. Rebuilding can take a while.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klasörde hâlâ kullandığınız derlenmiş bir uygulama veya program olabilir. Yeniden derlemek zaman alabilir."
+          }
+        }
+      }
+    },
+    "The model must be downloaded again before you can use it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modeli kullanmadan önce yeniden indirmeniz gerekir."
+          }
+        }
+      }
+    },
+    "The next install or build of that project recreates the folder and takes longer.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projenin bir sonraki kurulumu veya derlemesi klasörü yeniden oluşturur ve daha uzun sürer."
+          }
+        }
+      }
+    },
+    "node_modules, Rust target and other build output of projects you haven't touched lately.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir süredir dokunmadığın projelerin node_modules, Rust target ve diğer derleme çıktıları."
+          }
+        }
+      }
+    },
+    "Simulators": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simülatörler"
+          }
+        }
+      }
+    },
+    "Rust Toolchains": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rust Toolchain'leri"
+          }
+        }
+      }
+    },
+    "Docker": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docker"
+          }
+        }
+      }
+    },
+    "Time Machine Local Snapshots": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time Machine Yerel Anlık Görüntüleri"
+          }
+        }
+      }
+    },
+    "Unused Apps": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanılmayan Uygulamalar"
+          }
+        }
+      }
+    },
+    "Other Xcode Versions": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diğer Xcode Sürümleri"
+          }
+        }
+      }
+    },
+    "Android SDK": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android SDK"
+          }
+        }
+      }
+    },
+    "iPhone and iPad Backups": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone ve iPad Yedekleri"
+          }
+        }
+      }
+    },
+    "Mail and Messages Attachments": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mail ve Mesajlar Ekleri"
+          }
+        }
+      }
+    },
+    "Device Software Updates": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cihaz Yazılım Güncellemeleri"
+          }
+        }
+      }
+    },
+    "Old Editor Versions": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eski Editör Sürümleri"
+          }
+        }
+      }
+    },
+    "Unfinished Downloads": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yarım Kalmış İndirmeler"
+          }
+        }
+      }
+    },
+    "Broken Login Items": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bozuk Başlangıç Öğeleri"
+          }
+        }
+      }
+    },
+    "Duplicate Files": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yinelenen Dosyalar"
+          }
+        }
+      }
+    },
+    "Old simulator runtimes and simulators Xcode can no longer use.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eski simülatör sürümleri ve Xcode'un artık kullanamadığı simülatörler."
+          }
+        }
+      }
+    },
+    "Rust toolchains installed with rustup other than your default one.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rustup ile kurulmuş, varsayılanınız dışındaki Rust toolchain'leri."
+          }
+        }
+      }
+    },
+    "Unused Docker images and build cache. Volumes are never touched.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanılmayan Docker imajları ve build önbelleği. Volume'lara asla dokunulmaz."
+          }
+        }
+      }
+    },
+    "Snapshots Time Machine keeps on this disk between backups.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time Machine'in yedeklemeler arasında bu diskte tuttuğu anlık görüntüler."
+          }
+        }
+      }
+    },
+    "Apps you haven't opened in a long time, removed with their leftovers.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uzun süredir açmadığınız uygulamalar; kalıntılarıyla birlikte kaldırılır."
+          }
+        }
+      }
+    },
+    "Extra copies of Xcode besides the one in use.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanılan dışındaki ek Xcode kopyaları."
+          }
+        }
+      }
+    },
+    "Older Android platforms, system images, build tools and emulators.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eski Android platformları, sistem imajları, derleme araçları ve emülatörler."
+          }
+        }
+      }
+    },
+    "Backups of iPhone and iPad made with Finder.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder ile alınmış iPhone ve iPad yedekleri."
+          }
+        }
+      }
+    },
+    "Attachments saved by Mail and Messages.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mail ve Mesajlar'ın kaydettiği ekler."
+          }
+        }
+      }
+    },
+    "iPhone and iPad software update files (.ipsw).": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone ve iPad yazılım güncelleme dosyaları (.ipsw)."
+          }
+        }
+      }
+    },
+    "Superseded VS Code extension versions and folders of old JetBrains IDE versions.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerine yenisi gelmiş VS Code eklenti sürümleri ve eski JetBrains IDE sürümlerinin klasörleri."
+          }
+        }
+      }
+    },
+    "Browser downloads that never finished.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiç tamamlanmamış tarayıcı indirmeleri."
+          }
+        }
+      }
+    },
+    "Background items whose program no longer exists.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Programı artık bulunmayan arka plan öğeleri."
+          }
+        }
+      }
+    },
+    "Extra copies of identical files. One copy of each is always kept.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aynı dosyaların fazladan kopyaları. Her birinden bir kopya mutlaka korunur."
+          }
+        }
+      }
+    },
+    "Removed runtimes and devices are deleted for good. Xcode can download a runtime again from Settings › Components.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaldırılan sürümler ve cihazlar kalıcı olarak silinir. Xcode bir sürümü Ayarlar › Bileşenler'den yeniden indirebilir."
+          }
+        }
+      }
+    },
+    "rustup removes them for good. Projects pinned to one install it again on the next build.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rustup bunları kalıcı olarak siler. Bunlardan birine sabitlenmiş projeler bir sonraki derlemede onu yeniden kurar."
+          }
+        }
+      }
+    },
+    "Docker deletes them for good. Images download and layers rebuild when a container needs them.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docker bunları kalıcı olarak siler. Bir container ihtiyaç duyduğunda imajlar yeniden indirilir, katmanlar yeniden oluşturulur."
+          }
+        }
+      }
+    },
+    "The snapshots are deleted for good. Backups on your Time Machine disk are not affected.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlık görüntüler kalıcı olarak silinir. Time Machine diskinizdeki yedekler etkilenmez."
+          }
+        }
+      }
+    },
+    "The app and its leftover files go to the Trash, like an uninstall.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulama ve kalıntı dosyaları, kaldırma işleminde olduğu gibi Çöp Sepeti'ne gider."
+          }
+        }
+      }
+    },
+    "The Xcode copy goes to the Trash.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode kopyası Çöp Sepeti'ne gider."
+          }
+        }
+      }
+    },
+    "Android Studio downloads a removed SDK component again when a project needs it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir proje ihtiyaç duyduğunda Android Studio kaldırılan SDK bileşenini yeniden indirir."
+          }
+        }
+      }
+    },
+    "You can't restore a device from a removed backup.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaldırılan bir yedekten cihaz geri yüklenemez."
+          }
+        }
+      }
+    },
+    "Removed Messages attachments no longer open in their conversation. Mail downloads them again from the server.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaldırılan Mesajlar ekleri sohbetlerinde artık açılmaz. Mail ise ekleri sunucudan yeniden indirir."
+          }
+        }
+      }
+    },
+    "Finder downloads the software again when it needs to update or restore a device.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder, bir cihazı güncellemesi veya geri yüklemesi gerektiğinde yazılımı yeniden indirir."
+          }
+        }
+      }
+    },
+    "Editors keep using the newest versions. Old IDE settings are gone after they've been migrated.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editörler en yeni sürümleri kullanmaya devam eder. Taşınmış eski IDE ayarları silinir."
+          }
+        }
+      }
+    },
+    "The download can't be resumed; start it again if you still need it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İndirme kaldığı yerden sürdürülemez; hâlâ gerekiyorsa yeniden başlatın."
+          }
+        }
+      }
+    },
+    "macOS stops trying to start the missing program.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS eksik programı başlatmaya çalışmayı bırakır."
+          }
+        }
+      }
+    },
+    "The extra copies go to the Trash. The kept copy stays where it is.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazladan kopyalar Çöp Sepeti'ne gider. Korunan kopya yerinde kalır."
+          }
+        }
+      }
+    },
+    "Each simulator keeps its own apps and data, and a runtime takes a while to download again.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her simülatör kendi uygulamalarını ve verilerini tutar; bir sürümü yeniden indirmek de zaman alır."
+          }
+        }
+      }
+    },
+    "A project may pin this toolchain in rust-toolchain.toml.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir proje bu toolchain'i rust-toolchain.toml dosyasında sabitlemiş olabilir."
+          }
+        }
+      }
+    },
+    "Pulling or building these images again can take a long time.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu imajları yeniden çekmek veya derlemek uzun sürebilir."
+          }
+        }
+      }
+    },
+    "You can't restore from these snapshots afterwards until the next backup.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir sonraki yedeklemeye kadar bu anlık görüntülerden geri yükleme yapılamaz."
+          }
+        }
+      }
+    },
+    "App Updater only knows when the app was last opened, not whether you still need it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Updater yalnızca uygulamanın en son ne zaman açıldığını bilir, hâlâ ihtiyacınız olup olmadığını bilemez."
+          }
+        }
+      }
+    },
+    "You may keep another Xcode to build older projects or try a beta.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eski projeleri derlemek veya bir betayı denemek için başka bir Xcode tutuyor olabilirsiniz."
+          }
+        }
+      }
+    },
+    "Emulators keep their installed apps and data.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emülatörler kurulu uygulamalarını ve verilerini tutar."
+          }
+        }
+      }
+    },
+    "This may be the only backup of a device. Check that an iCloud or newer backup exists.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu, bir cihazın tek yedeği olabilir. iCloud'da veya daha yeni bir yedek olduğundan emin olun."
+          }
+        }
+      }
+    },
+    "Messages attachments may be the only copy of a photo or file someone sent you.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesajlar ekleri, size gönderilen bir fotoğrafın veya dosyanın tek kopyası olabilir."
+          }
+        }
+      }
+    },
+    "The program may live on a disk that isn't connected right now.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Program şu an bağlı olmayan bir diskte olabilir."
+          }
+        }
+      }
+    },
+    "Some copies may be needed where they are, for example inside a project.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bazı kopyaların bulundukları yerde kalması gerekebilir; örneğin bir projenin içinde."
+          }
+        }
+      }
+    },
+    "Put back everything this cleanup moved to the Trash (⌘Z)": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu temizliğin Çöp Sepeti'ne taşıdığı her şeyi geri koy (⌘Z)"
+          }
+        }
+      }
+    },
+    "Cleanup History (⌘Y)": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temizlik Geçmişi (⌘Y)"
+          }
+        }
+      }
+    },
+    "Cleanup History": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temizlik Geçmişi"
+          }
+        }
+      }
+    },
+    "Cleaned %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ temizlendi"
+          }
+        }
+      }
+    },
+    "Caches and other safe items were moved to the Trash.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önbellekler ve diğer güvenli öğeler Çöp Sepeti'ne taşındı."
+          }
+        }
+      }
+    },
+    "%@ can be cleaned up": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ temizlenebilir"
+          }
+        }
+      }
+    },
+    "Open Cleanup to review what can be removed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nelerin kaldırılabileceğini görmek için Temizlik'i açın."
+          }
+        }
+      }
+    },
+    "Your disk is almost full": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diskiniz neredeyse dolu"
+          }
+        }
+      }
+    },
+    "Only %@ free on %@. Open Cleanup to free space.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ üzerinde yalnızca %1$@ boş alan kaldı. Yer açmak için Temizlik'i açın."
+          }
+        }
+      }
+    },
+    "Never": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiçbir zaman"
+          }
+        }
+      }
+    },
+    "Daily": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her gün"
+          }
+        }
+      }
+    },
+    "Weekly": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her hafta"
+          }
+        }
+      }
+    },
+    "Monthly": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her ay"
+          }
+        }
+      }
+    },
+    "your Mac": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac'iniz"
+          }
+        }
+      }
+    },
+    "Items moved to the Trash can be put back where they were until you empty the Trash.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çöp Sepeti'ne taşınan öğeler, Çöp Sepeti'ni boşaltana kadar eski yerlerine geri konabilir."
+          }
+        }
+      }
+    },
+    "No cleanups yet": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz temizlik yapılmadı"
+          }
+        }
+      }
+    },
+    "Each cleanup is listed here, so you can put items back later.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her temizlik burada listelenir; öğeleri daha sonra geri koyabilirsiniz."
+          }
+        }
+      }
+    },
+    "Putting back…": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri konuyor…"
+          }
+        }
+      }
+    },
+    "Put Back": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri Koy"
+          }
+        }
+      }
+    },
+    "Put back every item still in the Trash": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hâlâ Çöp Sepeti'nde olan her öğeyi geri koy"
+          }
+        }
+      }
+    },
+    "Nothing left to put back": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri konacak bir şey kalmadı"
+          }
+        }
+      }
+    },
+    "Hide items": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öğeleri gizle"
+          }
+        }
+      }
+    },
+    "Show items": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öğeleri göster"
+          }
+        }
+      }
+    },
+    "%@ and %lld more": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ve %lld tane daha"
+          }
+        }
+      }
+    },
+    "Put back %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ öğesini geri koy"
+          }
+        }
+      }
+    },
+    "Put back": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri koy"
+          }
+        }
+      }
+    },
+    "%lld items couldn't be put back": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld öğe geri konamadı"
+          }
+        }
+      }
+    },
+    "It can't be put back.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geri konamaz."
+          }
+        }
+      }
+    },
+    "It's no longer in the Trash.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık Çöp Sepeti'nde değil."
+          }
+        }
+      }
+    },
+    "Something else is already at its original location.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özgün konumunda zaten başka bir şey var."
+          }
+        }
+      }
+    },
+    "Its original folder no longer exists.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özgün klasörü artık yok."
+          }
+        }
+      }
+    },
+    "Changes": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişiklikler"
+          }
+        }
+      }
+    },
+    "Scan again later to see what changed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neyin değiştiğini görmek için daha sonra yeniden tarayın."
+          }
+        }
+      }
+    },
+    "Changes since %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ tarihinden beri değişiklikler"
+          }
+        }
+      }
+    },
+    "Nothing grew or shrank by more than 100 MB.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "100 MB'tan fazla büyüyen veya küçülen bir şey yok."
+          }
+        }
+      }
+    },
+    "%@ grew by %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ büyüdü"
+          }
+        }
+      }
+    },
+    "%@ shrank by %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ %2$@ küçüldü"
+          }
+        }
+      }
+    },
+    "About these numbers": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sayılar hakkında"
+          }
+        }
+      }
+    },
+    "About Storage": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depolama Hakkında"
+          }
+        }
+      }
+    },
+    "The startup disk could not be read.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başlangıç diski okunamadı."
+          }
+        }
+      }
+    },
+    "Available includes purgeable space: iCloud files stored only on this Mac to save space, caches and Time Machine local snapshots. macOS removes it on its own when an app needs room, so free space can look smaller than available space.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanılabilir alan, silinebilir alanı da içerir: yer açmak için yalnızca bu Mac'te tutulan iCloud dosyaları, önbellekler ve Time Machine yerel anlık görüntüleri. Bir uygulamanın yere ihtiyacı olduğunda macOS bunları kendiliğinden siler; bu yüzden boş alan kullanılabilir alandan küçük görünebilir."
+          }
+        }
+      }
+    },
+    "Free now": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu an boş"
+          }
+        }
+      }
+    },
+    "Purgeable": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silinebilir"
+          }
+        }
+      }
+    },
+    "Local snapshots": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel anlık görüntüler"
+          }
+        }
+      }
+    },
+    "Check for cleanup": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temizlik kontrolü"
+          }
+        }
+      }
+    },
+    "Clean safe items automatically": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güvenli öğeleri otomatik temizle"
+          }
+        }
+      }
+    },
+    "Warn when disk space is low": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk alanı azaldığında uyar"
+          }
+        }
+      }
+    },
+    "Warn below": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu değerin altında uyar"
+          }
+        }
+      }
+    },
+    "Scheduled Cleanup": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanlanmış Temizlik"
+          }
+        }
+      }
+    },
+    "Cleanup only scans when you open it. The low disk space warning opens Cleanup when you click it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temizlik yalnızca siz açtığınızda tarar. Az disk alanı uyarısına tıklayınca Temizlik açılır."
+          }
+        }
+      }
+    },
+    "Caches and other items that can be put back are moved to the Trash automatically. The Trash, logs and Homebrew versions are never cleaned without you.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önbellekler ve geri konabilen diğer öğeler otomatik olarak Çöp Sepeti'ne taşınır. Çöp Sepeti, günlükler ve Homebrew sürümleri asla siz olmadan temizlenmez."
+          }
+        }
+      }
+    },
+    "You're notified when 1 GB or more can be cleaned up. Nothing is removed without you.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 GB veya daha fazla alan temizlenebildiğinde bildirim alırsınız. Siz olmadan hiçbir şey silinmez."
+          }
+        }
+      }
+    },
+    "Large files are at least": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Büyük dosya alt sınırı"
+          }
+        }
+      }
+    },
+    "Large files unopened for": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Büyük dosyanın açılmadığı süre"
+          }
+        }
+      }
+    },
+    "Installers older than": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu süreden eski yükleyiciler"
+          }
+        }
+      }
+    },
+    "Projects untouched for": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projeye dokunulmayan süre"
+          }
+        }
+      }
+    },
+    "Restore Defaults": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varsayılanlara Dön"
+          }
+        }
+      }
+    },
+    "Cleanup Rules": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temizlik Kuralları"
+          }
+        }
+      }
+    },
+    "Applies from the next Cleanup scan. Lower values suggest more items; review each one before removing it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir sonraki Temizlik taramasından itibaren geçerlidir. Düşük değerler daha fazla öğe önerir; kaldırmadan önce her birini gözden geçirin."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
